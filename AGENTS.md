@@ -1,0 +1,7 @@
+# homelib
+
+- Workspace is OpenSpec scaffolding only: `openspec/specs/` and `openspec/changes/archive/` are empty; there is no application code, git repo, manifest, or build/test tooling yet. Don't assume a stack or invent test commands.
+- `openspec/config.yaml` is currently ignored by the CLI: it declares `schema` twice (`spec-driven` at line 1, `default` at line 46), so `openspec context` warns and `openspec validate --all` fails with `Map keys must be unique at line 46, column 1`. Remove the duplicate (only `spec-driven` exists in `openspec schemas`) before relying on any setting there.
+- OpenSpec 2.4.2 recognizes these project config keys: `schema`, `context`, `rules`, `operations`, `references`, `store`, `githubCopilot`, `skillsScope`. `profile`, `language`, and `agent` are ignored; `rules` must be a map of artifact ID -> array of strings, not a flat list.
+- The `context:` text is an unfilled template (`[ваш стек, ...]`, FastAPI/PostgreSQL/LangGraph/Qdrant are placeholders), not a description of this repo. The Russian `rules` list (e.g. «Всегда отвечай на русском языке») records intent but is not applied by the CLI; confirm language and conventions with the user instead of inferring them from that file.
+- CLI is `openspec` 2.4.2 (`~/.local/bin/openspec`). Local checks: `openspec context`, `openspec list`, `openspec list --specs`, `openspec validate --all` (the last fails until the config parse error is fixed).

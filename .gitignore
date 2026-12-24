@@ -1,0 +1,50 @@
+# ===== OpenCode =====
+.opencode/cache/
+.opencode/logs/
+.opencode/sessions/
+
+# ===== OpenSpec =====
+# Черновики и временные файлы — НЕ коммитим
+openspec/changes/*/draft/
+openspec/.cache/
+
+# ===== Секреты и ключи =====
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+secrets/
+credentials/
+
+# ===== IDE и редакторы =====
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ===== Node.js / Python / Java (адаптируйте под свой стек) =====
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+target/
+build/
+dist/
+*.class
+*.jar
+
+# ===== Логи =====
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+
+# ===== Временные файлы =====
+*.tmp
+*.bak
+*.backup
