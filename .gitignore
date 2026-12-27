@@ -16,6 +16,8 @@ openspec/.cache/
 *.pem
 secrets/
 credentials/
+session.txt
+*.session
 
 # ===== IDE и редакторы =====
 .vscode/settings.json

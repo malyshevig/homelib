@@ -1,7 +1,36 @@
 # homelib
 
-- Workspace is OpenSpec scaffolding only: `openspec/specs/` and `openspec/changes/archive/` are empty; there is no application code, git repo, manifest, or build/test tooling yet. Don't assume a stack or invent test commands.
-- `openspec/config.yaml` is currently ignored by the CLI: it declares `schema` twice (`spec-driven` at line 1, `default` at line 46), so `openspec context` warns and `openspec validate --all` fails with `Map keys must be unique at line 46, column 1`. Remove the duplicate (only `spec-driven` exists in `openspec schemas`) before relying on any setting there.
-- OpenSpec 2.4.2 recognizes these project config keys: `schema`, `context`, `rules`, `operations`, `references`, `store`, `githubCopilot`, `skillsScope`. `profile`, `language`, and `agent` are ignored; `rules` must be a map of artifact ID -> array of strings, not a flat list.
-- The `context:` text is an unfilled template (`[ваш стек, ...]`, FastAPI/PostgreSQL/LangGraph/Qdrant are placeholders), not a description of this repo. The Russian `rules` list (e.g. «Всегда отвечай на русском языке») records intent but is not applied by the CLI; confirm language and conventions with the user instead of inferring them from that file.
-- CLI is `openspec` 2.4.2 (`~/.local/bin/openspec`). Local checks: `openspec context`, `openspec list`, `openspec list --specs`, `openspec validate --all` (the last fails until the config parse error is fixed).
+Библиотека электронных книг: загрузка из Telegram и через веб-интерфейс, поиск по названию и семантический поиск.
+
+## Состояние репозитория
+
+- Прикладного кода нет: `main.py` — шаблон PyCharm, `pyproject.toml` объявляет `homelib` (Python `>=3.12`) без зависимостей.
+- `.venv` существует, но пуст: `pytest` и другие пакеты не установлены. Тестового раннера в проекте пока нет — не выдумывай команды тестов.
+- Git-репозиторий есть, `origin` → `https://github.com/malyshevig/homelib.git`.
+- `openspec/specs/` и `openspec/changes/archive/` пусты: дельта-спеки ещё не синхронизированы в основные.
+
+## OpenSpec
+
+- CLI: `openspec` 2.4.2 (`~/.local/bin/openspec`).
+- Активное изменение: `telegram-book-ingest` — планирование завершено, реализация не начата (0/14 задач). Артефакты: `openspec/changes/telegram-book-ingest/{proposal,design,tasks}.md` и `specs/telegram-book-ingest/spec.md`.
+- `openspec/config.yaml` валиден: `schema: spec-driven`, заполненный `context`, `rules: {}`, `operations.apply.guidance`. Игнорируемые CLI ключи (`profile`, `language`, `agent`) из него убраны, дубля `schema` нет.
+- Проверки: `openspec context`, `openspec list`, `openspec list --specs`, `openspec validate --all`.
+
+## Уже согласованные решения по telegram-book-ingest
+
+Не пересматривать без явного запроса — детали в `design.md`:
+
+- Источник диалогов — папка чатов в Telegram (`TELEGRAM_FOLDER`): `GetDialogFiltersRequest()` → фильтр по названию → чаты через `iter_messages()`, состав папки перечитывается периодически.
+- Курсор — timestamp последнего обработанного сообщения (`dialogs.cursor_message_at`), а не `message_id`; для нового диалога применяется окно `BACKFILL_DAYS`.
+- PostgreSQL, MinIO/S3 и RabbitMQ — внешние ресурсы: сервис их не разворачивает, но идемпотентно создаёт бакет и объявляет exchange; миграции — отдельная команда `alembic upgrade head`.
+- Несколько книг в одном сообщении разрешены: уникальность `(dialog_id, message_id, book_sha256)`.
+- Файл больше `MAX_FILE_SIZE_MB` отсеивается по метаданным до скачивания, timestamp диалога при этом сдвигается.
+- Публикация события: 10 попыток с backoff, затем статус ошибки, авария в логе и остановка сервиса.
+- Метрики Prometheus отложены до второго релиза; открытый вопрос — политика хранения объектов S3.
+
+## Конвенции
+
+- Все ответы и артефакты OpenSpec — на русском языке.
+- SOLID; код читаемый, с комментариями, методы небольшие по числу строк.
+- Тесты для каждой новой функции; не добавлять зависимости без веской причины.
+- Процесс — в `.opencode/instructions.md`: сначала спецификация, затем код; задачи из `tasks.md` строго по порядку, по одной; сценарии в формате GIVEN/WHEN/THEN.

@@ -1,0 +1,165 @@
+"""Интеграционный тест конвейера: полный цикл с фейками Telegram/S3/брокера."""
+
+import os
+from datetime import datetime, timezone
+
+import pytest
+import pytest_asyncio
+from botocore.exceptions import ClientError
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from telegram_book_ingest import db, pipeline
+from telegram_book_ingest.filter import Attachment, MessageLike
+from telegram_book_ingest.publisher import BookPublisher
+from telegram_book_ingest.storage import BookStorage
+
+pytestmark = pytest.mark.asyncio
+
+DATE = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+class _FakeS3:
+    """Фейк S3: хранит объекты и считает загрузки."""
+
+    def __init__(self):
+        self.objects: dict = {}
+        self.uploaded: list = []
+
+    def head_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        return {}
+
+    def upload_file(self, path, bucket, key):
+        with open(path, "rb") as handle:
+            self.objects[key] = handle.read()
+        self.uploaded.append(key)
+
+
+class _FakeSender:
+    """Фейк отправителя брокера: собирает опубликованные сообщения."""
+
+    def __init__(self):
+        self.sent: list = []
+
+    async def send(self, routing_key, body):
+        self.sent.append((routing_key, body))
+
+
+def _fixed_download(content: bytes):
+    """Фейк загрузки: всегда отдаёт одни и те же байты."""
+
+    def download(candidate):
+        return [content]
+
+    return download
+
+
+@pytest_asyncio.fixture
+async def session():
+    """AsyncSession в откатываемой транзакции (как в test_db)."""
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        pytest.skip("DATABASE_URL не задан — интеграционный тест пропущен")
+    engine = create_async_engine(url)
+    connection = await engine.connect()
+    transaction = await connection.begin()
+    session = AsyncSession(bind=connection, join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        await session.close()
+        await transaction.rollback()
+        await connection.close()
+        await engine.dispose()
+
+
+def _components(max_mb=100):
+    """Связка фейковых S3/брокера и настоящих storage/publisher."""
+    s3 = _FakeS3()
+    sender = _FakeSender()
+    return s3, sender, BookStorage(s3, "books", max_mb), BookPublisher(sender)
+
+
+async def test_full_cycle_stores_records_and_publishes(session) -> None:
+    """Полный цикл: книга сохранена в S3, зафиксирована в БД, событие опубликовано."""
+    await db.get_or_create_dialog(session, dialog_id=1, kind="channel", title="Books")
+    s3, sender, storage, publisher = _components()
+    message = MessageLike(caption="Название", date=DATE, attachments=[Attachment("book.epub", 1024, "epub")])
+
+    result = await pipeline.process_message(
+        message=message, dialog_id=1, dialog_title="Books", dialog_type="channel",
+        message_id=10, download=_fixed_download(b"content"), storage=storage,
+        session=session, publisher=publisher, max_size_mb=100,
+    )
+
+    assert (result.books, result.published, result.skipped) == (1, 1, False)
+    assert len(s3.uploaded) == 1
+    assert len(sender.sent) == 1
+    assert await db.is_message_processed(session, 1, 10)
+
+
+async def test_reprocess_does_not_redownload_or_republish(session) -> None:
+    """Повторный проход по обработанному сообщению ничего не повторяет."""
+    await db.get_or_create_dialog(session, dialog_id=2, kind="channel")
+    s3, sender, storage, publisher = _components()
+    message = MessageLike(caption="x", date=DATE, attachments=[Attachment("book.epub", 1024, "epub")])
+    kwargs = dict(
+        message=message, dialog_id=2, dialog_title=None, dialog_type="channel",
+        message_id=20, storage=storage, session=session, publisher=publisher, max_size_mb=100,
+    )
+
+    first = await pipeline.process_message(**kwargs, download=_fixed_download(b"content"))
+    downloads: list = []
+
+    def counting_download(candidate):
+        downloads.append(candidate)
+        return [b"content"]
+
+    second = await pipeline.process_message(**kwargs, download=counting_download)
+
+    assert first.books == 1
+    assert (second.books, second.skipped) == (0, True)
+    assert downloads == []  # файл не скачивался повторно
+    assert len(sender.sent) == 1  # событие не публиковалось повторно
+
+
+async def test_multiple_books_in_one_message(session) -> None:
+    """Две книги одного сообщения дают две записи и две публикации."""
+    await db.get_or_create_dialog(session, dialog_id=3, kind="channel")
+    s3, sender, storage, publisher = _components()
+    message = MessageLike(
+        caption="x", date=DATE,
+        attachments=[Attachment("one.epub", 1024, "epub"), Attachment("two.pdf", 2048, "pdf")],
+    )
+
+    def download(candidate):
+        return [candidate.filename.encode()]
+
+    result = await pipeline.process_message(
+        message=message, dialog_id=3, dialog_title=None, dialog_type="channel",
+        message_id=30, download=download, storage=storage, session=session,
+        publisher=publisher, max_size_mb=100,
+    )
+
+    assert (result.books, result.published) == (2, 2)
+    assert len(s3.uploaded) == 2
+    assert len(sender.sent) == 2
+
+
+async def test_oversized_file_skipped_with_cursor_advance(session) -> None:
+    """Файл больше лимита пропускается, но курсор диалога сдвигается."""
+    await db.get_or_create_dialog(session, dialog_id=4, kind="channel")
+    s3, sender, storage, publisher = _components(max_mb=1)
+    message = MessageLike(caption="x", date=DATE, attachments=[Attachment("big.epub", 2 * 1024 * 1024, "epub")])
+
+    result = await pipeline.process_message(
+        message=message, dialog_id=4, dialog_title=None, dialog_type="channel",
+        message_id=40, download=_fixed_download(b"x"), storage=storage,
+        session=session, publisher=publisher, max_size_mb=1,
+    )
+
+    assert result.books == 0
+    assert s3.uploaded == []
+    assert sender.sent == []
+    assert await db.get_cursor(session, 4) == DATE

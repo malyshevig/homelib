@@ -1,69 +1,20 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
-
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
-#
-
-  # openspec/config.yaml
-
-# Профиль рабочего процесса
-# "default" — базовый (explore → propose → apply → verify → archive)
-# "expanded" — расширенный (с дополнительными командами)
-profile: default
-
-# Язык спецификаций (важно для локальных моделей)
-language: ru
-
-# Настройки для ИИ-агента
-agent:
-  # Модель, которую вы используете
-  model: Qwen/Qwen4-35B-A3B-FP8
-
-  # Температура для генерации спецификаций (низкая = предсказуемо)
-  temperature: 0.2
-
-  # Максимальная длина ответа
-  maxTokens: 8192
-
-# Правила проекта (добавляются в системный промпт)
-rules:
-  - "Всегда отвечай на русском языке"
-  - "Следуй существующему стилю кода в проекте"
-  - "Пиши тесты для каждой новой функции"
-  - "Используй существующие зависимости, не добавляй новые без необходимости"
-
-# Контекст проекта (описание для агента)
+# Общие ограничения для всех артефактов и этапов работы
 context: |
-  Это проект на  Python + FastAPI + PostgreSQL + LangGraph + Ragas + Langfuse + Qdrant + Opensearch.
-  Основная задача: Библиотека электронных книг с загрузкой из telegram, или через web interface, c возможностью поиска по названию и семантического поиска.
-  Архитектура: краткое описание, например: REST API с микросервисной архитектурой. При проектировании слудуй принципам SOLID
-  Требования к коду: пиши хорошо структурируемый и читаемый код, с комментариями. Старайся чтобы методы и функции были небольшими по числу строк.
+  homelib — библиотека электронных книг с загрузкой из Telegram и через веб-интерфейс,
+  с поиском по названию и семантическим поиском.
+  Все ответы и артефакты OpenSpec пиши на русском языке.
+  При проектировании следуй принципам SOLID; код должен быть читаемым,
+  с комментариями и небольшими по числу строк методами.
 
+# Инструкции для конкретных артефактов (ключ — идентификатор артефакта)
+rules: {}
+
+# Как проводить реализацию и архивацию
+operations:
+  apply:
+    guidance:
+      - Следуй существующему стилю кода в проекте.
+      - Пиши тесты для каждой новой функции.
+      - Используй существующие зависимости, не добавляй новые без необходимости.
