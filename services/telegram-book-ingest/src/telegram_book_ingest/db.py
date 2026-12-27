@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from telegram_book_ingest.models import BookFile, Dialog, IngestedMessage
+from telegram_book_ingest.models import Dialog, IngestedMessage
 
 
 @dataclass(frozen=True)
@@ -85,14 +85,14 @@ async def record_message(
     books: list[BookPayload],
     cursor_at: datetime,
 ) -> None:
-    """Атомарно фиксирует книги сообщения и двигает курсор диалога.
+    """Атомарно фиксирует сообщения и двигает курсор диалога.
 
-    Повторная запись той же тройки (dialog_id, message_id, book_sha256) не
-    создаёт дубликатов: существующий файл книги переиспользуется, а уже
-    зафиксированное сообщение пропускается.
+    Карточки книг сохраняются отдельно через REST API сервиса book-cards,
+    поэтому здесь фиксируется только факт обработки сообщения. Повторная
+    запись той же тройки (dialog_id, message_id, book_sha256) не создаёт
+    дубликатов: уже зафиксированное сообщение пропускается.
     """
     for book in books:
-        await _ensure_book_file(session, book)
         if await _message_exists(session, dialog_id, message_id, book.sha256):
             continue
         session.add(
@@ -110,21 +110,6 @@ async def record_message(
         )
     await _advance_cursor(session, dialog_id, cursor_at)
     await session.flush()
-
-
-async def _ensure_book_file(session: AsyncSession, book: BookPayload) -> None:
-    """Добавляет книгу, если файл с таким SHA-256 ещё не записан."""
-    if await session.get(BookFile, book.sha256) is not None:
-        return
-    session.add(
-        BookFile(
-            sha256=book.sha256,
-            s3_key=book.s3_key,
-            size_bytes=book.size_bytes,
-            mime_type=book.mime_type,
-            created_at=_utcnow(),
-        )
-    )
 
 
 async def _message_exists(

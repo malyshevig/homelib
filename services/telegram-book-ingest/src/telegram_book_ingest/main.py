@@ -17,11 +17,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from telegram_book_ingest import bootstrap, db, pipeline
+from telegram_book_ingest.book_cards_client import BookCardsClient
 from telegram_book_ingest.collector import collect_dialog, telethon_iterate
 from telegram_book_ingest.config import Settings
 from telegram_book_ingest.folder import FolderDialog, FolderEmpty, FolderNotFound, list_folder_dialogs
 from telegram_book_ingest.health import create_health_app
-from telegram_book_ingest.models import BookFile, Dialog, IngestedMessage
+from telegram_book_ingest.models import Dialog, IngestedMessage
 from telegram_book_ingest.publisher import AioPikaSender, BookEvent, BookPublisher
 from telegram_book_ingest.storage import BookStorage
 from telegram_book_ingest.telegram_client import create_client, from_telethon_message
@@ -119,7 +120,7 @@ async def _check_broker(connection) -> bool:
     return not getattr(connection, "is_closed", False)
 
 
-async def _process_dialog(client, session_factory, storage, publisher, settings, dialog, shutdown):
+async def _process_dialog(client, session_factory, storage, publisher, cards_client, settings, dialog, shutdown):
     """Первичная загрузка истории и live-обход одного диалога."""
     async with session_factory() as session:
         row = await db.get_or_create_dialog(session, dialog_id=dialog.id, kind=dialog.kind)
@@ -142,6 +143,7 @@ async def _process_dialog(client, session_factory, storage, publisher, settings,
                 storage=storage,
                 session=session,
                 publisher=publisher,
+                cards_client=cards_client,
                 max_size_mb=settings.max_file_size_mb,
             )
             await session.commit()
@@ -155,21 +157,31 @@ async def _process_dialog(client, session_factory, storage, publisher, settings,
     )
 
 
-async def _republish_pending(session_factory, publisher, shutdown):
-    """Фоновый ретрай записей со статусом pending без повторного скачивания."""
+async def _republish_pending(session_factory, publisher, cards_client, shutdown):
+    """Фоновый ретрай записей со статусом pending без повторного скачивания.
+
+    Метаданные книги (ключ объекта, размер, MIME) берутся из сервиса карточек
+    book-cards — он является источником истины после выноса карточек из БД.
+    """
     while not shutdown.is_set():
         async with session_factory() as session:
             rows = (
                 await session.execute(
-                    select(IngestedMessage, BookFile, Dialog)
-                    .join(BookFile, IngestedMessage.book_sha256 == BookFile.sha256)
+                    select(IngestedMessage, Dialog)
                     .join(Dialog, IngestedMessage.dialog_id == Dialog.id)
                     .where(IngestedMessage.publish_status == "pending")
                     .limit(50)
                 )
             ).all()
-            for message, book, dialog in rows:
+            for message, dialog in rows:
                 try:
+                    card = await cards_client.get_card(message.book_sha256)
+                    if card is None:
+                        logger.warning(
+                            "Карточка %s не найдена в book-cards, ретрай пропущен",
+                            message.book_sha256,
+                        )
+                        continue
                     await publisher.publish(
                         BookEvent(
                             dialog_id=dialog.id,
@@ -179,10 +191,10 @@ async def _republish_pending(session_factory, publisher, shutdown):
                             message_date=message.message_date,
                             caption=message.caption,
                             filename=message.filename,
-                            mime_type=book.mime_type,
-                            size_bytes=book.size_bytes,
-                            sha256=book.sha256,
-                            s3_key=book.s3_key,
+                            mime_type=card.get("mime_type"),
+                            size_bytes=card["size_bytes"],
+                            sha256=message.book_sha256,
+                            s3_key=card["s3_key"],
                             ingested_at=message.created_at,
                         )
                     )
@@ -211,6 +223,7 @@ async def run(settings: Settings) -> None:
     connection = await _connect_broker(settings)
     channel = await connection.channel()
     publisher = BookPublisher(AioPikaSender(channel, settings.rabbitmq_exchange))
+    cards_client = BookCardsClient(settings.book_cards_url)
 
     health_app = create_health_app(
         {
@@ -223,14 +236,18 @@ async def run(settings: Settings) -> None:
         uvicorn.Config(health_app, host="0.0.0.0", port=_health_port(), log_level="warning")
     )
     health_task = asyncio.create_task(health_server.serve())
-    retry_task = asyncio.create_task(_republish_pending(session_factory, publisher, shutdown))
+    retry_task = asyncio.create_task(
+        _republish_pending(session_factory, publisher, cards_client, shutdown)
+    )
 
     try:
         for dialog in dialogs:
             if shutdown.is_set():
                 break
             logger.info("Диалог %s: старт обработки", dialog.id)
-            await _process_dialog(client, session_factory, storage, publisher, settings, dialog, shutdown)
+            await _process_dialog(
+                client, session_factory, storage, publisher, cards_client, settings, dialog, shutdown
+            )
     finally:
         shutdown.set()
         await retry_task
@@ -238,6 +255,7 @@ async def run(settings: Settings) -> None:
         await health_task
         await channel.close()
         await connection.close()
+        await cards_client.aclose()
         await client.disconnect()
         await engine.dispose()
     logger.info("Сервис завершён")

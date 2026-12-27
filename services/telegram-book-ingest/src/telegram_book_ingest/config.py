@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     rabbitmq_url: str
     rabbitmq_exchange: str = "homelib.ingest"
 
+    # Сервис карточек книг (CRUD REST API)
+    book_cards_url: str
+
     # Поведение сервиса
     log_level: str = "INFO"
     max_file_size_mb: int

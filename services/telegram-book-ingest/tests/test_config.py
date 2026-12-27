@@ -17,6 +17,7 @@ VALID_ENV = {
     "S3_ACCESS_KEY": "minioadmin",
     "S3_SECRET_KEY": "minioadmin",
     "RABBITMQ_URL": "amqp://guest:guest@rabbit:5672/",
+    "BOOK_CARDS_URL": "http://book-cards:8081",
     "MAX_FILE_SIZE_MB": "2048",
 }
 
@@ -35,6 +36,7 @@ def test_valid_config(monkeypatch) -> None:
 
     assert settings.telegram_folder == "books"
     assert settings.max_file_size_mb == 2048
+    assert settings.book_cards_url == "http://book-cards:8081"
     # Значения по умолчанию из design.md
     assert settings.folder_refresh_seconds == 300
     assert settings.rabbitmq_exchange == "homelib.ingest"

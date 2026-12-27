@@ -13,9 +13,10 @@ from typing import Callable, Iterable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from telegram_book_ingest import db
+from telegram_book_ingest.book_cards_client import BookCardsClient
 from telegram_book_ingest.filter import BookCandidate, MessageLike, extract_books
 from telegram_book_ingest.publisher import BookEvent, BookPublisher
-from telegram_book_ingest.storage import BookStorage
+from telegram_book_ingest.storage import BookStorage, StoredBook
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ async def process_message(
     storage: BookStorage,
     session: AsyncSession,
     publisher: BookPublisher,
+    cards_client: BookCardsClient,
     max_size_mb: int,
 ) -> ProcessResult:
     """Обрабатывает одно сообщение целиком и возвращает итог."""
@@ -55,6 +57,10 @@ async def process_message(
     for candidate in candidates:
         stored = await storage.store(download(candidate), candidate.filename)
         stored_books.append((candidate, stored))
+    # Карточки книг сохраняются через REST API до локальной транзакции: при
+    # недоступности сервиса карточек исключение пробрасывается и курсор не двигается
+    for candidate, stored in stored_books:
+        await _ensure_card(cards_client, stored, candidate.mime_type)
     await db.record_message(
         session,
         dialog_id=dialog_id,
@@ -81,6 +87,26 @@ def _payload(candidate: BookCandidate, stored) -> db.BookPayload:
         mime_type=candidate.mime_type,
         filename=candidate.filename,
         caption=candidate.caption,
+    )
+
+
+async def _ensure_card(
+    cards_client: BookCardsClient, stored: StoredBook, mime_type: str | None
+) -> None:
+    """Гарантирует наличие карточки книги в сервисе book-cards.
+
+    Если карточка с таким SHA-256 уже есть — переиспользуется; иначе создаётся
+    через REST API. Ошибка сервиса пробрасывается наверх: конвейер не должен
+    фиксировать сообщение и двигать курсор без сохранённой карточки.
+    """
+    existing = await cards_client.get_card(stored.sha256)
+    if existing is not None:
+        return
+    await cards_client.create_card(
+        sha256=stored.sha256,
+        s3_key=stored.s3_key,
+        size_bytes=stored.size_bytes,
+        mime_type=mime_type,
     )
 
 

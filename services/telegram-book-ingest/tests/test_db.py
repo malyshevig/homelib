@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from telegram_book_ingest import db
-from telegram_book_ingest.models import BookFile, Dialog, IngestedMessage
+from telegram_book_ingest.models import Dialog, IngestedMessage
 
 pytestmark = pytest.mark.asyncio
 
@@ -72,8 +72,8 @@ async def test_get_cursor_none_for_new_dialog(session: AsyncSession) -> None:
     assert await db.get_cursor(session, 101) is None
 
 
-async def test_record_message_writes_books_and_cursor(session: AsyncSession) -> None:
-    """Запись сообщения создаёт книгу, факт сообщения и двигает курсор."""
+async def test_record_message_writes_message_and_cursor(session: AsyncSession) -> None:
+    """Запись сообщения создаёт факт сообщения и двигает курсор."""
     await db.get_or_create_dialog(session, dialog_id=102, kind="channel")
 
     await db.record_message(
@@ -85,7 +85,6 @@ async def test_record_message_writes_books_and_cursor(session: AsyncSession) -> 
         cursor_at=CURSOR_AT,
     )
 
-    assert await _count(session, BookFile) == 1
     assert await _count(session, IngestedMessage) == 1
     assert await db.get_cursor(session, 102) == CURSOR_AT
 
@@ -112,12 +111,11 @@ async def test_record_message_is_idempotent(session: AsyncSession) -> None:
         cursor_at=CURSOR_AT,
     )
 
-    assert await _count(session, BookFile) == 1
     assert await _count(session, IngestedMessage) == 1
 
 
 async def test_record_message_multiple_books(session: AsyncSession) -> None:
-    """Несколько книг одного сообщения дают несколько фактов и общий файл."""
+    """Несколько книг одного сообщения дают несколько фактов обработки."""
     await db.get_or_create_dialog(session, dialog_id=104, kind="channel")
 
     await db.record_message(
@@ -129,5 +127,4 @@ async def test_record_message_multiple_books(session: AsyncSession) -> None:
         cursor_at=CURSOR_AT,
     )
 
-    assert await _count(session, BookFile) == 2
     assert await _count(session, IngestedMessage) == 2

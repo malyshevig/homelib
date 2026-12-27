@@ -1,8 +1,9 @@
-"""Модели данных сервиса: диалоги, книги и факты импорта сообщений.
+"""Модели данных сервиса: диалоги и факты импорта сообщений.
 
 Схема повторяет design.md (решение 3): курсор диалога — timestamp последнего
 обработанного сообщения, уникальность сообщения — по тройке
-(dialog_id, message_id, book_sha256), книги дедуплицируются по SHA-256.
+(dialog_id, message_id, book_sha256). Карточки книг вынесены в отдельный
+сервис book-cards; связь с ними остаётся только по значению sha256, без FK.
 """
 
 from datetime import datetime
@@ -38,18 +39,6 @@ class Dialog(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-class BookFile(Base):
-    """Книжный файл, дедуплицированный по SHA-256 содержимого."""
-
-    __tablename__ = "book_files"
-
-    sha256: Mapped[str] = mapped_column(CHAR(64), primary_key=True)
-    s3_key: Mapped[str] = mapped_column(Text, nullable=False)
-    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    mime_type: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-
-
 class IngestedMessage(Base):
     """Факт обработки сообщения и статус публикации события."""
 
@@ -65,9 +54,8 @@ class IngestedMessage(Base):
         BigInteger, ForeignKey("dialogs.id"), nullable=False
     )
     message_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    book_sha256: Mapped[str] = mapped_column(
-        CHAR(64), ForeignKey("book_files.sha256"), nullable=False
-    )
+    # Связь с карточкой книги в сервисе book-cards — по значению sha256, без FK
+    book_sha256: Mapped[str] = mapped_column(CHAR(64), nullable=False)
     filename: Mapped[str] = mapped_column(Text, nullable=False)
     caption: Mapped[str | None] = mapped_column(Text)
     message_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

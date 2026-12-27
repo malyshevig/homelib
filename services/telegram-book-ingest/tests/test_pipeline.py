@@ -9,6 +9,7 @@ from botocore.exceptions import ClientError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from telegram_book_ingest import db, pipeline
+from telegram_book_ingest.book_cards_client import BookCardsError
 from telegram_book_ingest.filter import Attachment, MessageLike
 from telegram_book_ingest.publisher import BookPublisher
 from telegram_book_ingest.storage import BookStorage
@@ -16,6 +17,37 @@ from telegram_book_ingest.storage import BookStorage
 pytestmark = pytest.mark.asyncio
 
 DATE = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+class _FakeCardsClient:
+    """Фейк клиента book-cards: хранит карточки в памяти."""
+
+    def __init__(self):
+        self.cards: dict = {}
+        self.created: list = []
+
+    async def get_card(self, sha256):
+        return self.cards.get(sha256)
+
+    async def create_card(self, *, sha256, s3_key, size_bytes, mime_type):
+        self.cards[sha256] = {
+            "sha256": sha256,
+            "s3_key": s3_key,
+            "size_bytes": size_bytes,
+            "mime_type": mime_type,
+        }
+        self.created.append(sha256)
+        return self.cards[sha256]
+
+
+class _UnavailableCardsClient:
+    """Фейк недоступного сервиса карточек: любой вызов бросает ошибку."""
+
+    async def get_card(self, sha256):
+        raise BookCardsError("сервис карточек недоступен")
+
+    async def create_card(self, **kwargs):
+        raise BookCardsError("сервис карточек недоступен")
 
 
 class _FakeS3:
@@ -75,38 +107,41 @@ async def session():
 
 
 def _components(max_mb=100):
-    """Связка фейковых S3/брокера и настоящих storage/publisher."""
+    """Связка фейковых S3/брокера/карточек и настоящих storage/publisher."""
     s3 = _FakeS3()
     sender = _FakeSender()
-    return s3, sender, BookStorage(s3, "books", max_mb), BookPublisher(sender)
+    cards = _FakeCardsClient()
+    return s3, sender, BookStorage(s3, "books", max_mb), BookPublisher(sender), cards
 
 
 async def test_full_cycle_stores_records_and_publishes(session) -> None:
     """Полный цикл: книга сохранена в S3, зафиксирована в БД, событие опубликовано."""
     await db.get_or_create_dialog(session, dialog_id=1, kind="channel", title="Books")
-    s3, sender, storage, publisher = _components()
+    s3, sender, storage, publisher, cards = _components()
     message = MessageLike(caption="Название", date=DATE, attachments=[Attachment("book.epub", 1024, "epub")])
 
     result = await pipeline.process_message(
         message=message, dialog_id=1, dialog_title="Books", dialog_type="channel",
         message_id=10, download=_fixed_download(b"content"), storage=storage,
-        session=session, publisher=publisher, max_size_mb=100,
+        session=session, publisher=publisher, cards_client=cards, max_size_mb=100,
     )
 
     assert (result.books, result.published, result.skipped) == (1, 1, False)
     assert len(s3.uploaded) == 1
     assert len(sender.sent) == 1
+    assert len(cards.created) == 1  # карточка книги создана через REST API
     assert await db.is_message_processed(session, 1, 10)
 
 
 async def test_reprocess_does_not_redownload_or_republish(session) -> None:
     """Повторный проход по обработанному сообщению ничего не повторяет."""
     await db.get_or_create_dialog(session, dialog_id=2, kind="channel")
-    s3, sender, storage, publisher = _components()
+    s3, sender, storage, publisher, cards = _components()
     message = MessageLike(caption="x", date=DATE, attachments=[Attachment("book.epub", 1024, "epub")])
     kwargs = dict(
         message=message, dialog_id=2, dialog_title=None, dialog_type="channel",
-        message_id=20, storage=storage, session=session, publisher=publisher, max_size_mb=100,
+        message_id=20, storage=storage, session=session, publisher=publisher,
+        cards_client=cards, max_size_mb=100,
     )
 
     first = await pipeline.process_message(**kwargs, download=_fixed_download(b"content"))
@@ -127,7 +162,7 @@ async def test_reprocess_does_not_redownload_or_republish(session) -> None:
 async def test_multiple_books_in_one_message(session) -> None:
     """Две книги одного сообщения дают две записи и две публикации."""
     await db.get_or_create_dialog(session, dialog_id=3, kind="channel")
-    s3, sender, storage, publisher = _components()
+    s3, sender, storage, publisher, cards = _components()
     message = MessageLike(
         caption="x", date=DATE,
         attachments=[Attachment("one.epub", 1024, "epub"), Attachment("two.pdf", 2048, "pdf")],
@@ -139,27 +174,47 @@ async def test_multiple_books_in_one_message(session) -> None:
     result = await pipeline.process_message(
         message=message, dialog_id=3, dialog_title=None, dialog_type="channel",
         message_id=30, download=download, storage=storage, session=session,
-        publisher=publisher, max_size_mb=100,
+        publisher=publisher, cards_client=cards, max_size_mb=100,
     )
 
     assert (result.books, result.published) == (2, 2)
     assert len(s3.uploaded) == 2
     assert len(sender.sent) == 2
+    assert len(cards.created) == 2
 
 
 async def test_oversized_file_skipped_with_cursor_advance(session) -> None:
     """Файл больше лимита пропускается, но курсор диалога сдвигается."""
     await db.get_or_create_dialog(session, dialog_id=4, kind="channel")
-    s3, sender, storage, publisher = _components(max_mb=1)
+    s3, sender, storage, publisher, cards = _components(max_mb=1)
     message = MessageLike(caption="x", date=DATE, attachments=[Attachment("big.epub", 2 * 1024 * 1024, "epub")])
 
     result = await pipeline.process_message(
         message=message, dialog_id=4, dialog_title=None, dialog_type="channel",
         message_id=40, download=_fixed_download(b"x"), storage=storage,
-        session=session, publisher=publisher, max_size_mb=1,
+        session=session, publisher=publisher, cards_client=cards, max_size_mb=1,
     )
 
     assert result.books == 0
     assert s3.uploaded == []
     assert sender.sent == []
+    assert cards.created == []  # карточка не создавалась: файл отсеян по лимиту
     assert await db.get_cursor(session, 4) == DATE
+
+
+async def test_cards_service_unavailable_does_not_advance_cursor(session) -> None:
+    """Недоступность сервиса карточек не фиксирует сообщение и не двигает курсор."""
+    await db.get_or_create_dialog(session, dialog_id=5, kind="channel")
+    s3, sender, storage, publisher, _ = _components()
+    message = MessageLike(caption="x", date=DATE, attachments=[Attachment("book.epub", 1024, "epub")])
+
+    with pytest.raises(BookCardsError):
+        await pipeline.process_message(
+            message=message, dialog_id=5, dialog_title=None, dialog_type="channel",
+            message_id=50, download=_fixed_download(b"content"), storage=storage,
+            session=session, publisher=publisher,
+            cards_client=_UnavailableCardsClient(), max_size_mb=100,
+        )
+
+    assert not await db.is_message_processed(session, 5, 50)
+    assert await db.get_cursor(session, 5) is None

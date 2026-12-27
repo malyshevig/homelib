@@ -26,6 +26,7 @@ def settings() -> Settings:
         s3_access_key="key",
         s3_secret_key="secret",
         rabbitmq_url="amqp://rabbit:5672/",
+        book_cards_url="http://book-cards:8081",
         max_file_size_mb=100,
     )
 
