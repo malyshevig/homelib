@@ -1,0 +1,44 @@
+"""Тесты конфигурации: загрузка из окружения и отказ при отсутствии полей."""
+
+import pytest
+from pydantic import ValidationError
+
+from book_metadata.config import Settings
+
+# Полный набор обязательных переменных для успешной загрузки
+_FULL_ENV = {
+    "RABBITMQ_URL": "amqp://user:pass@localhost:5672/",
+    "S3_ENDPOINT_URL": "http://localhost:9000",
+    "S3_BUCKET": "homelib",
+    "S3_ACCESS_KEY": "key",
+    "S3_SECRET_KEY": "secret",
+    "DATABASE_URL": "postgresql+asyncpg://user:pass@localhost:5432/db",
+}
+
+
+def _set_env(monkeypatch, env=_FULL_ENV):
+    """Выставляет полный набор переменных окружения через monkeypatch."""
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_settings_loads_from_env(monkeypatch) -> None:
+    """Настройки загружаются из переменных окружения; дефолты применены."""
+    _set_env(monkeypatch)
+    settings = Settings(_env_file=None)
+    assert settings.rabbitmq_url == "amqp://user:pass@localhost:5672/"
+    assert settings.database_url.startswith("postgresql+asyncpg://")
+    # Значения по умолчанию
+    assert settings.rabbitmq_exchange == "homelib.ingest"
+    assert settings.health_port == 8083
+    assert settings.max_attempts == 5
+    assert settings.log_level == "INFO"
+
+
+@pytest.mark.parametrize("missing", sorted(_FULL_ENV))
+def test_settings_fails_without_required(monkeypatch, missing) -> None:
+    """Отсутствие любого обязательного поля — ошибка валидации."""
+    _set_env(monkeypatch)
+    monkeypatch.delenv(missing)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
