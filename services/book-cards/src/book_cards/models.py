@@ -2,7 +2,8 @@
 
 Карточка дедуплицируется по SHA-256 содержимого (первичный ключ). Поля
 ``sha256``, ``s3_key`` и ``size_bytes`` производны от содержимого файла и
-неизменяемы; обновлению подлежит только ``mime_type``.
+неизменяемы; обновлению подлежит только ``mime_type``. ``description`` —
+описание книги (например, текст сообщения Telegram), задаётся при создании.
 """
 
 from datetime import datetime
@@ -25,4 +26,6 @@ class BookCard(Base):
     s3_key: Mapped[str] = mapped_column(Text, nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     mime_type: Mapped[str | None] = mapped_column(Text)
+    # Описание книги (текст сообщения Telegram); задаётся при создании
+    description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

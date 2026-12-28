@@ -27,11 +27,13 @@ async def create_or_get(
     s3_key: str,
     size_bytes: int,
     mime_type: str | None,
+    description: str | None = None,
 ) -> tuple[BookCard, bool]:
     """Создаёт карточку или возвращает существующую по SHA-256.
 
     Возвращает пару ``(карточка, создана_ли_сейчас)``. Гонка одновременного
     создания того же хеша гасится повторным чтением после нарушения уникальности.
+    Описание задаётся только при создании; существующая карточка не изменяется.
     """
     existing = await session.get(BookCard, sha256)
     if existing is not None:
@@ -41,6 +43,7 @@ async def create_or_get(
         s3_key=s3_key,
         size_bytes=size_bytes,
         mime_type=mime_type,
+        description=description,
         created_at=_utcnow(),
     )
     session.add(card)

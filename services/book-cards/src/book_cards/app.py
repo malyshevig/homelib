@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             s3_key=payload.s3_key,
             size_bytes=payload.size_bytes,
             mime_type=payload.mime_type,
+            description=payload.description,
         )
         await session.commit()
         response.status_code = 201 if created else 200

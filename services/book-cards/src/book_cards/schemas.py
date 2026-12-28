@@ -21,6 +21,8 @@ class BookCardCreate(BaseModel):
     s3_key: str
     size_bytes: int
     mime_type: str | None = None
+    # Описание книги (например, текст сообщения Telegram); опционально
+    description: str | None = None
 
     @field_validator("sha256")
     @classmethod
@@ -48,6 +50,7 @@ class BookCardRead(BaseModel):
     s3_key: str
     size_bytes: int
     mime_type: str | None
+    description: str | None
     created_at: datetime
 
 

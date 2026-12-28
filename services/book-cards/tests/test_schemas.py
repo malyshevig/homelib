@@ -41,3 +41,22 @@ def test_mime_type_optional() -> None:
     card = BookCardCreate(sha256=VALID_SHA, s3_key="books/x.epub", size_bytes=100)
 
     assert card.mime_type is None
+
+
+def test_description_optional() -> None:
+    """Описание необязательно при создании; по умолчанию пусто."""
+    card = BookCardCreate(sha256=VALID_SHA, s3_key="books/x.epub", size_bytes=100)
+
+    assert card.description is None
+
+
+def test_description_accepted() -> None:
+    """Переданное описание сохраняется в схеме."""
+    card = BookCardCreate(
+        sha256=VALID_SHA,
+        s3_key="books/x.epub",
+        size_bytes=100,
+        description="Текст сообщения Telegram",
+    )
+
+    assert card.description == "Текст сообщения Telegram"

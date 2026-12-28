@@ -22,6 +22,44 @@ async def test_create_or_get_creates_new_card(session: AsyncSession) -> None:
     assert card.s3_key == "books/a.epub"
 
 
+async def test_create_or_get_saves_description(session: AsyncSession) -> None:
+    """Описание сохраняется при создании карточки."""
+    card, created = await repository.create_or_get(
+        session,
+        sha256=SHA_A,
+        s3_key="books/a.epub",
+        size_bytes=100,
+        mime_type="epub",
+        description="Описание книги из сообщения",
+    )
+
+    assert created is True
+    assert card.description == "Описание книги из сообщения"
+
+
+async def test_create_or_get_idempotent_keeps_description(session: AsyncSession) -> None:
+    """Дедупликация не изменяет описание существующей карточки."""
+    await repository.create_or_get(
+        session,
+        sha256=SHA_A,
+        s3_key="books/a.epub",
+        size_bytes=100,
+        mime_type="epub",
+        description="Первое описание",
+    )
+    card, created = await repository.create_or_get(
+        session,
+        sha256=SHA_A,
+        s3_key="books/a.epub",
+        size_bytes=100,
+        mime_type="epub",
+        description="Второе описание",
+    )
+
+    assert created is False
+    assert card.description == "Первое описание"
+
+
 async def test_create_or_get_is_idempotent(session: AsyncSession) -> None:
     """Повторный тот же SHA-256 не создаёт дубликат и возвращает существующую."""
     await repository.create_or_get(

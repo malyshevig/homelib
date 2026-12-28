@@ -20,6 +20,34 @@ async def test_create_card_returns_201(client: httpx.AsyncClient) -> None:
     assert body["s3_key"] == "books/a.epub"
 
 
+async def test_create_card_with_description_returns_201(client: httpx.AsyncClient) -> None:
+    """Создание с описанием возвращает 201 и описание в ответе."""
+    payload = {**CREATE_PAYLOAD, "description": "Текст сообщения Telegram"}
+    response = await client.post("/v1/books", json=payload)
+
+    assert response.status_code == 201
+    assert response.json()["description"] == "Текст сообщения Telegram"
+
+
+async def test_create_card_without_description(client: httpx.AsyncClient) -> None:
+    """Создание без описания возвращает пустое описание."""
+    response = await client.post("/v1/books", json=CREATE_PAYLOAD)
+
+    assert response.status_code == 201
+    assert response.json()["description"] is None
+
+
+async def test_get_card_returns_description(client: httpx.AsyncClient) -> None:
+    """Чтение карточки возвращает сохранённое описание."""
+    payload = {**CREATE_PAYLOAD, "description": "Описание книги"}
+    await client.post("/v1/books", json=payload)
+
+    response = await client.get(f"/v1/books/{SHA_A}")
+
+    assert response.status_code == 200
+    assert response.json()["description"] == "Описание книги"
+
+
 async def test_create_duplicate_card_returns_200(client: httpx.AsyncClient) -> None:
     """Повторный тот же SHA-256 возвращает 200 без дубликата."""
     await client.post("/v1/books", json=CREATE_PAYLOAD)

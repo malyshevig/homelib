@@ -1,5 +1,7 @@
 """Юнит-тесты клиента сервиса карточек книг с подменой транспорта."""
 
+import json
+
 import httpx
 import pytest
 
@@ -59,6 +61,40 @@ async def test_create_card_success() -> None:
     )
 
     assert card["sha256"] == SHA
+
+
+async def test_create_card_sends_description() -> None:
+    """Описание книги включается в payload создания карточки."""
+    sent: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        return httpx.Response(201, json={"sha256": SHA})
+
+    await _client(handler).create_card(
+        sha256=SHA,
+        s3_key="books/a.epub",
+        size_bytes=10,
+        mime_type=None,
+        description="Текст сообщения Telegram",
+    )
+
+    assert sent["description"] == "Текст сообщения Telegram"
+
+
+async def test_create_card_description_optional() -> None:
+    """Без описания в payload передаётся description=None."""
+    sent: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        return httpx.Response(201, json={"sha256": SHA})
+
+    await _client(handler).create_card(
+        sha256=SHA, s3_key="books/a.epub", size_bytes=10, mime_type=None
+    )
+
+    assert sent["description"] is None
 
 
 async def test_create_card_duplicate_returns_200() -> None:

@@ -29,12 +29,13 @@ class _FakeCardsClient:
     async def get_card(self, sha256):
         return self.cards.get(sha256)
 
-    async def create_card(self, *, sha256, s3_key, size_bytes, mime_type):
+    async def create_card(self, *, sha256, s3_key, size_bytes, mime_type, description=None):
         self.cards[sha256] = {
             "sha256": sha256,
             "s3_key": s3_key,
             "size_bytes": size_bytes,
             "mime_type": mime_type,
+            "description": description,
         }
         self.created.append(sha256)
         return self.cards[sha256]
@@ -131,6 +132,27 @@ async def test_full_cycle_stores_records_and_publishes(session) -> None:
     assert len(sender.sent) == 1
     assert len(cards.created) == 1  # карточка книги создана через REST API
     assert await db.is_message_processed(session, 1, 10)
+
+
+async def test_caption_passed_as_card_description(session) -> None:
+    """Текст сообщения передаётся как описание книги в карточку book-cards."""
+    await db.get_or_create_dialog(session, dialog_id=4, kind="channel", title="Books")
+    s3, sender, storage, publisher, cards = _components()
+    message = MessageLike(
+        caption="Описание книги из сообщения",
+        date=DATE,
+        attachments=[Attachment("book.epub", 1024, "epub")],
+    )
+
+    await pipeline.process_message(
+        message=message, dialog_id=4, dialog_title="Books", dialog_type="channel",
+        message_id=40, download=_fixed_download(b"content"), storage=storage,
+        session=session, publisher=publisher, cards_client=cards, max_size_mb=100,
+    )
+
+    assert len(cards.cards) == 1
+    card = next(iter(cards.cards.values()))
+    assert card["description"] == "Описание книги из сообщения"
 
 
 async def test_reprocess_does_not_redownload_or_republish(session) -> None:

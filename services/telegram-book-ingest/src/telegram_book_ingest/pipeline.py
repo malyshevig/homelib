@@ -60,7 +60,9 @@ async def process_message(
     # Карточки книг сохраняются через REST API до локальной транзакции: при
     # недоступности сервиса карточек исключение пробрасывается и курсор не двигается
     for candidate, stored in stored_books:
-        await _ensure_card(cards_client, stored, candidate.mime_type)
+        await _ensure_card(
+            cards_client, stored, candidate.mime_type, candidate.caption
+        )
     await db.record_message(
         session,
         dialog_id=dialog_id,
@@ -91,13 +93,17 @@ def _payload(candidate: BookCandidate, stored) -> db.BookPayload:
 
 
 async def _ensure_card(
-    cards_client: BookCardsClient, stored: StoredBook, mime_type: str | None
+    cards_client: BookCardsClient,
+    stored: StoredBook,
+    mime_type: str | None,
+    description: str | None,
 ) -> None:
     """Гарантирует наличие карточки книги в сервисе book-cards.
 
     Если карточка с таким SHA-256 уже есть — переиспользуется; иначе создаётся
-    через REST API. Ошибка сервиса пробрасывается наверх: конвейер не должен
-    фиксировать сообщение и двигать курсор без сохранённой карточки.
+    через REST API с описанием из текста сообщения. Ошибка сервиса пробрасывается
+    наверх: конвейер не должен фиксировать сообщение и двигать курсор без
+    сохранённой карточки.
     """
     existing = await cards_client.get_card(stored.sha256)
     if existing is not None:
@@ -107,6 +113,7 @@ async def _ensure_card(
         s3_key=stored.s3_key,
         size_bytes=stored.size_bytes,
         mime_type=mime_type,
+        description=description,
     )
 
 
