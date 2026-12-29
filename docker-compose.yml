@@ -1,0 +1,178 @@
+# =============================================================================
+# homelib — основной docker-compose (только микросервисы).
+#
+# Инфраструктура (PostgreSQL, MinIO, RabbitMQ, Qdrant, OpenSearch) и модели vLLM
+# считаются ВНЕШНИМИ: адреса и учётные данные задаются в .env (см. .env.example).
+# Модели (bge-m3, Qwen) запускаются отдельно; compose подключается к ним по
+# EMBEDDINGS_URL.
+#
+# Для самодостаточного варианта (инфраструктура поднимается вместе с сервисами)
+# используйте docker-compose.full.yml.
+#
+# Запуск:  cp .env.example .env  (заполнить),  docker compose up -d --build
+# =============================================================================
+
+services:
+  # --- Импорт книг из Telegram (воркер + health :8080) -----------------------
+  telegram-book-ingest:
+    build: ./services/telegram-book-ingest
+    restart: unless-stopped
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH}
+      TELEGRAM_SESSION: ${TELEGRAM_SESSION}
+      TELEGRAM_FOLDER: ${TELEGRAM_FOLDER:-books}
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-2048}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:-5432}/booklib
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@${RABBITMQ_HOST}:${RABBITMQ_PORT:-5672}/
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-homelib.ingest}
+      BOOK_CARDS_URL: http://book-cards:8081
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      HEALTH_PORT: "8080"
+    command: ["sh", "-c", "alembic upgrade head && python -m telegram_book_ingest"]
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      - book-cards
+
+  # --- Конвертация PDF/EPUB в Markdown (воркер + health :8082) ---------------
+  book-converter:
+    build: ./services/book-converter
+    restart: unless-stopped
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@${RABBITMQ_HOST}:${RABBITMQ_PORT:-5672}/
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-homelib.ingest}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      HEALTH_PORT: "8082"
+    command: python -m book_converter
+    ports:
+      - "8082:8082"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  # --- Обогащение метаданными (воркер + health :8083) ------------------------
+  book-metadata:
+    build: ./services/book-metadata
+    restart: unless-stopped
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@${RABBITMQ_HOST}:${RABBITMQ_PORT:-5672}/
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-homelib.ingest}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:-5432}/book_metadata
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      HEALTH_PORT: "8083"
+    command: ["sh", "-c", "alembic upgrade head && python -m book_metadata"]
+    ports:
+      - "8083:8083"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8083/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # --- Карточки книг (REST + health :8081) -----------------------------------
+  book-cards:
+    build: ./services/book-cards
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:-5432}/book_cards
+      PORT: "8081"
+    command: ["sh", "-c", "alembic upgrade head && python -m book_cards"]
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # --- Индексация чанков в Qdrant (воркер + health :8084) --------------------
+  book-indexer:
+    build: ./services/book-indexer
+    restart: unless-stopped
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@${RABBITMQ_HOST}:${RABBITMQ_PORT:-5672}/
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-homelib.ingest}
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL}
+      EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-BAAI/bge-m3}
+      QDRANT_URL: ${QDRANT_URL}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-homelib}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      HEALTH_PORT: "8084"
+    command: python -m book_indexer
+    ports:
+      - "8084:8084"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8084/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # --- Семантический поиск (REST + health :8085) -----------------------------
+  book-search:
+    build: ./services/book-search
+    restart: unless-stopped
+    environment:
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL}
+      EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-BAAI/bge-m3}
+      QDRANT_URL: ${QDRANT_URL}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-homelib}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      PORT: "8085"
+    command: python -m book_search
+    ports:
+      - "8085:8085"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8085/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # --- Каталогный поиск в OpenSearch (REST + health :8086) -------------------
+  book-catalog:
+    build: ./services/book-catalog
+    restart: unless-stopped
+    environment:
+      OPENSEARCH_URL: ${OPENSEARCH_URL}
+      OPENSEARCH_USER: ${OPENSEARCH_USER}
+      OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD}
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-homelib}
+      OPENSEARCH_VERIFY_CERTS: ${OPENSEARCH_VERIFY_CERTS:-false}
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@${RABBITMQ_HOST}:${RABBITMQ_PORT:-5672}/
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-homelib.ingest}
+      PORT: "8086"
+    command: python -m book_catalog
+    ports:
+      - "8086:8086"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8086/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
