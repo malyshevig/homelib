@@ -42,6 +42,9 @@ class BookMetaReadyEvent:
     authors: list | None
     source: str | None
     enriched_at: datetime
+    # Издательство и год выпуска; добавлены для каталожного поиска (book-catalog)
+    publisher: str | None = None
+    year: str | None = None
 
     def to_json(self) -> str:
         """Сериализует событие в JSON с ISO-датой и версией контракта."""
@@ -53,6 +56,8 @@ class BookMetaReadyEvent:
                 "markdown_s3_key": self.markdown_s3_key,
                 "title": self.title,
                 "authors": self.authors,
+                "publisher": self.publisher,
+                "year": self.year,
                 "source": self.source,
                 "enriched_at": self.enriched_at.isoformat(),
             },

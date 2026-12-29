@@ -41,6 +41,8 @@ def test_meta_ready_event_to_json() -> None:
         authors=["Author"],
         source="openl",
         enriched_at=datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc),
+        publisher="Publisher",
+        year="2020",
     )
     payload = json.loads(event.to_json())
     assert payload["event_version"] == 1
@@ -49,5 +51,25 @@ def test_meta_ready_event_to_json() -> None:
     assert payload["markdown_s3_key"] == "markdown/x.md"
     assert payload["title"] == "Book"
     assert payload["authors"] == ["Author"]
+    assert payload["publisher"] == "Publisher"
+    assert payload["year"] == "2020"
     assert payload["source"] == "openl"
     assert payload["enriched_at"] == "2026-12-27T12:00:00+00:00"
+
+
+def test_meta_ready_event_publisher_year_optional() -> None:
+    """Издательство и год необязательны; по умолчанию пустые."""
+    event = BookMetaReadyEvent(
+        sha256="a" * 64,
+        isbn="9780306406157",
+        markdown_s3_key=None,
+        title=None,
+        authors=None,
+        source=None,
+        enriched_at=datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    assert event.publisher is None
+    assert event.year is None
+    payload = json.loads(event.to_json())
+    assert payload["publisher"] is None
+    assert payload["year"] is None

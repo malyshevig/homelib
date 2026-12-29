@@ -106,6 +106,8 @@ def _to_meta_ready_event(metadata: BookMetadata) -> BookMetaReadyEvent:
         markdown_s3_key=metadata.markdown_key,
         title=metadata.title,
         authors=metadata.authors,
+        publisher=metadata.publisher,
+        year=metadata.year,
         source=metadata.source,
         enriched_at=metadata.fetched_at,
     )

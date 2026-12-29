@@ -243,6 +243,8 @@ def _metadata() -> BookMetadata:
         markdown_key="markdown/x.md",
         title="Book",
         authors=["A"],
+        publisher="Publisher",
+        year="2020",
         source="openl",
         fetched_at=now,
         created_at=now,
@@ -276,6 +278,8 @@ async def test_handle_converted_event_publishes_on_success(monkeypatch) -> None:
     assert len(publisher.published) == 1
     assert publisher.published[0].isbn == "9780306406157"
     assert publisher.published[0].sha256 == "a" * 64
+    assert publisher.published[0].publisher == "Publisher"
+    assert publisher.published[0].year == "2020"
 
 
 async def test_handle_converted_event_no_publish_on_skip(monkeypatch) -> None:
