@@ -1,0 +1,8 @@
+# Артефакты, не нужные в образе: виртуальное окружение, кэши, сборка фронтенда.
+# Фронтенд (node_modules и dist) собирается внутри образа на этапе frontend-build.
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
