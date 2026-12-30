@@ -16,6 +16,8 @@ from typing import Protocol
 
 import aio_pika
 
+from telegram_book_ingest.tracing import inject_trace_headers
+
 logger = logging.getLogger(__name__)
 
 EXCHANGE = "homelib.ingest"
@@ -135,4 +137,7 @@ class AioPikaSender:
 
     async def send(self, routing_key: str, body: bytes) -> None:
         await self._ensure_exchange()
-        await self._exchange.publish(body, routing_key=routing_key)
+        # Внедряем текущий контекст трассировки в заголовки сообщения (W3C
+        # Trace Context), чтобы консьюмеры продолжили трассу книги.
+        message = aio_pika.Message(body, headers=inject_trace_headers({}))
+        await self._exchange.publish(message, routing_key=routing_key)

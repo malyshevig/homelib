@@ -11,6 +11,10 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "pydantic-settings>=2.2",
+    # Распределённая трассировка конвейера (OpenTelemetry → Jaeger)
+    "opentelemetry-api>=1.24",
+    "opentelemetry-sdk>=1.24",
+    "opentelemetry-exporter-otlp-proto-http>=1.24",
 ]
 
 [project.optional-dependencies]

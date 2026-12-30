@@ -20,6 +20,7 @@ from book_converter.health import create_health_app
 from book_converter.pipeline import convert_event
 from book_converter.rabbitmq import BookEventPublisher, start_consuming
 from book_converter.storage import BookStorage
+from book_converter.tracing import setup_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +115,7 @@ def main() -> None:
     """Синхронная точка входа: логирование, настройки, запуск цикла."""
     logging.basicConfig(level=logging.INFO)
     settings = Settings()
+    setup_tracing("book-converter", settings.tracing_endpoint, settings.tracing_enabled)
     try:
         asyncio.run(run(settings))
     except StartupError as exc:

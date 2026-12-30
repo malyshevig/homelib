@@ -33,6 +33,21 @@ def test_settings_loads_from_env(monkeypatch) -> None:
     assert settings.health_port == 8083
     assert settings.max_attempts == 5
     assert settings.log_level == "INFO"
+    # Дефолты трассировки
+    assert settings.tracing_endpoint == "http://localhost:4318/v1/traces"
+    assert settings.tracing_enabled is True
+
+
+def test_tracing_settings_from_env(monkeypatch) -> None:
+    """TRACING_ENDPOINT и TRACING_ENABLED читаются из переменных окружения."""
+    _set_env(monkeypatch)
+    monkeypatch.setenv("TRACING_ENDPOINT", "http://jaeger:4318/v1/traces")
+    monkeypatch.setenv("TRACING_ENABLED", "false")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.tracing_endpoint == "http://jaeger:4318/v1/traces"
+    assert settings.tracing_enabled is False
 
 
 @pytest.mark.parametrize("missing", sorted(_FULL_ENV))

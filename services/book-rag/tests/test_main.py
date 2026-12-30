@@ -1,5 +1,8 @@
-"""Тесты запуска: проверки book-search и модели при старте и точка входа."""
+"""Тесты запуска: проверки book-search и модели при старте, Langfuse-колбэки и точка входа."""
 
+import os
+
+import langfuse.langchain as lf_langchain
 import pytest
 
 import book_rag.main as main_module
@@ -93,3 +96,61 @@ def test_main_exits_on_startup_error(monkeypatch) -> None:
     with pytest.raises(SystemExit) as exc_info:
         main_module.main()
     assert exc_info.value.code == 1
+
+
+# --- Langfuse-колбэки (best-effort трассировка) -----------------------------
+
+_LANGFUSE_ENV_KEYS = ("LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY")
+
+
+@pytest.fixture
+def clean_langfuse_env():
+    """Убирает LANGFUSE_* из окружения после теста (функция выставляет их в env)."""
+    saved = {key: os.environ.get(key) for key in _LANGFUSE_ENV_KEYS}
+    yield
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+def _settings_with_langfuse() -> Settings:
+    """Конфиг с ключами Langfuse (трассировка включена)."""
+    return Settings(
+        book_search_url="http://book-search:8085",
+        opensearch_url="https://opensearch:9200",
+        opensearch_user="homelib",
+        opensearch_password="secret",
+        langfuse_public_key="pk-lf-test",
+        langfuse_secret_key="sk-lf-test",
+        _env_file=None,
+    )
+
+
+def test_build_langfuse_callbacks_without_keys() -> None:
+    """Без ключей трассировка выключена (пустой список)."""
+    assert main_module._build_langfuse_callbacks(_settings()) == []
+
+
+def test_build_langfuse_callbacks_with_keys(clean_langfuse_env, monkeypatch) -> None:
+    """С ключами создаётся CallbackHandler; host и ключи выставляются в окружение."""
+    monkeypatch.setattr(lf_langchain, "CallbackHandler", lambda: "fake-handler")
+
+    callbacks = main_module._build_langfuse_callbacks(_settings_with_langfuse())
+
+    assert callbacks == ["fake-handler"]
+    assert os.environ["LANGFUSE_PUBLIC_KEY"] == "pk-lf-test"
+    assert os.environ["LANGFUSE_SECRET_KEY"] == "sk-lf-test"
+    assert os.environ["LANGFUSE_HOST"] == "http://chuk:3000"
+
+
+def test_build_langfuse_callbacks_creation_failure(clean_langfuse_env, monkeypatch) -> None:
+    """Ошибка создания обработчика — best-effort: пустой список, без исключения."""
+
+    def boom():
+        raise RuntimeError("ошибка langfuse")
+
+    monkeypatch.setattr(lf_langchain, "CallbackHandler", boom)
+
+    assert main_module._build_langfuse_callbacks(_settings_with_langfuse()) == []

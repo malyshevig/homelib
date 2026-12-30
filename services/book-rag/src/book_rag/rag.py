@@ -51,10 +51,13 @@ def format_context(documents) -> str:
 class RagAgent:
     """RAG-агент: вопрос -> ретрив чанков -> генерация ответа + ссылки."""
 
-    def __init__(self, retriever, chain, title_resolver):
+    def __init__(self, retriever, chain, title_resolver, callbacks=None):
         self._retriever = retriever
         self._chain = chain
         self._title_resolver = title_resolver
+        # LangChain-колбэки (например, Langfuse CallbackHandler) для трассировки;
+        # пустой список — трассировка выключена
+        self._callbacks = callbacks or []
 
     async def ask(self, question: str) -> tuple[str, list[dict]]:
         """Отвечает на вопрос; возвращает (ответ, ссылки на книги)."""
@@ -63,7 +66,8 @@ class RagAgent:
             # Нет контекста — не вызываем модель, не выдумываем
             return NO_CONTEXT_ANSWER, []
         answer = await self._chain.ainvoke(
-            {"context": format_context(documents), "question": question}
+            {"context": format_context(documents), "question": question},
+            config={"callbacks": self._callbacks},
         )
         references = await self._build_references(documents)
         return answer, references

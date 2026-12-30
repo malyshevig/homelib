@@ -26,6 +26,7 @@ from telegram_book_ingest.models import Dialog, IngestedMessage
 from telegram_book_ingest.publisher import AioPikaSender, BookEvent, BookPublisher
 from telegram_book_ingest.storage import BookStorage
 from telegram_book_ingest.telegram_client import create_client, from_telethon_message
+from telegram_book_ingest.tracing import setup_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -272,6 +273,7 @@ def main() -> None:
     """Синхронная точка входа: логирование, настройки, запуск цикла."""
     logging.basicConfig(level=logging.INFO)
     settings = Settings()
+    setup_tracing("telegram-book-ingest", settings.tracing_endpoint, settings.tracing_enabled)
     try:
         asyncio.run(run(settings))
     except StartupError as exc:

@@ -41,6 +41,23 @@ def test_valid_config(monkeypatch) -> None:
     assert settings.folder_refresh_seconds == 300
     assert settings.rabbitmq_exchange == "homelib.ingest"
     assert settings.log_level == "INFO"
+    # Дефолты трассировки
+    assert settings.tracing_endpoint == "http://localhost:4318/v1/traces"
+    assert settings.tracing_enabled is True
+
+
+def test_tracing_settings_from_env(monkeypatch) -> None:
+    """TRACING_ENDPOINT и TRACING_ENABLED читаются из переменных окружения."""
+    _apply_env(
+        monkeypatch,
+        TRACING_ENDPOINT="http://jaeger:4318/v1/traces",
+        TRACING_ENABLED="false",
+    )
+
+    settings = Settings(_env_file=None)
+
+    assert settings.tracing_endpoint == "http://jaeger:4318/v1/traces"
+    assert settings.tracing_enabled is False
 
 
 def test_empty_folder_rejected(monkeypatch) -> None:

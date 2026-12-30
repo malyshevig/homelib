@@ -10,6 +10,7 @@ SIGINT uvicorn штатно завершает обслуживание; при 
 
 import asyncio
 import logging
+import os
 
 import httpx
 import uvicorn
@@ -28,6 +29,27 @@ class StartupError(Exception):
     """Ошибка подготовки к запуску: внешний ресурс недоступен."""
 
 
+def _build_langfuse_callbacks(settings: Settings) -> list:
+    """Создаёт Langfuse CallbackHandler при заданных ключах; best-effort.
+
+    Langfuse читает конфигурацию из переменных окружения, поэтому host и ключи
+    выставляются в окружение из настроек. Без ключей трассировка выключена
+    (пустой список); ошибка создания обработчика сервис не ломает.
+    """
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return []
+    os.environ["LANGFUSE_HOST"] = settings.langfuse_host
+    os.environ["LANGFUSE_PUBLIC_KEY"] = settings.langfuse_public_key
+    os.environ["LANGFUSE_SECRET_KEY"] = settings.langfuse_secret_key
+    try:
+        from langfuse.langchain import CallbackHandler
+
+        return [CallbackHandler()]
+    except Exception:  # noqa: BLE001 — ошибка трассировки не должна ломать сервис
+        logger.warning("Не удалось создать Langfuse-обработчик — трассировка выключена")
+        return []
+
+
 async def prepare(settings: Settings):
     """Собирает RAG-агента и проверяет book-search и модель при старте.
 
@@ -43,7 +65,10 @@ async def prepare(settings: Settings):
     retriever = BookSearchRetriever(
         book_search_url=settings.book_search_url, top_k=settings.top_k
     )
-    agent = RagAgent(retriever, build_chain(build_llm(settings)), title_resolver)
+    callbacks = _build_langfuse_callbacks(settings)
+    agent = RagAgent(
+        retriever, build_chain(build_llm(settings)), title_resolver, callbacks=callbacks
+    )
     check_client = httpx.AsyncClient(timeout=5.0)
 
     async def check_book_search() -> bool:

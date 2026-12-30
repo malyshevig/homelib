@@ -4,9 +4,11 @@ import json
 from datetime import datetime, timezone
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
 
 from telegram_book_ingest.publisher import (
     ROUTING_KEY,
+    AioPikaSender,
     BookEvent,
     BookPublisher,
     PublishError,
@@ -104,3 +106,56 @@ async def test_publish_stops_after_max_attempts() -> None:
     assert sender.calls == 10
     assert sender.sent == []
     assert len(slept) == 9  # backoff между попытками, но не после последней
+
+
+# --- AioPikaSender: внедрение контекста трассировки -------------------------
+
+
+class _FakeExchange:
+    """Фейк exchange: собирает опубликованные сообщения."""
+
+    def __init__(self):
+        self.published: list = []
+
+    async def publish(self, message, routing_key, **kwargs):
+        self.published.append((message, routing_key))
+
+
+class _FakeChannel:
+    """Фейк канала: confirm_delivery и declare_exchange."""
+
+    def __init__(self):
+        self.exchange = _FakeExchange()
+
+    async def confirm_delivery(self):
+        pass
+
+    async def declare_exchange(self, name, type, durable=True, **kwargs):
+        return self.exchange
+
+
+@pytest.mark.asyncio
+async def test_aio_pika_sender_injects_traceparent() -> None:
+    """AioPikaSender.send внедряет traceparent в заголовки сообщения."""
+    channel = _FakeChannel()
+    sender = AioPikaSender(channel)
+    tracer = TracerProvider().get_tracer("test")
+
+    with tracer.start_as_current_span("root"):
+        await sender.send(ROUTING_KEY, b"{}")
+
+    message, routing_key = channel.exchange.published[0]
+    assert routing_key == ROUTING_KEY
+    assert "traceparent" in message.headers
+
+
+@pytest.mark.asyncio
+async def test_aio_pika_sender_without_span_has_no_traceparent() -> None:
+    """Без активного спана заголовки не содержат traceparent (best-effort)."""
+    channel = _FakeChannel()
+    sender = AioPikaSender(channel)
+
+    await sender.send(ROUTING_KEY, b"{}")
+
+    message, _ = channel.exchange.published[0]
+    assert not message.headers or "traceparent" not in message.headers

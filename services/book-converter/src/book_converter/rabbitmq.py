@@ -15,8 +15,10 @@ import asyncio
 import logging
 
 import aio_pika
+from opentelemetry.trace import SpanKind
 
 from book_converter.events import BookConvertedEvent
+from book_converter.tracing import extract_context, get_tracer, inject_trace_headers
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,8 @@ DLX_EXCHANGE = "book-converter.dlx"
 # Routing keys в exchange homelib.ingest
 INGESTED_ROUTING_KEY = "book.ingested"
 CONVERTED_ROUTING_KEY = "book.converted"
+# Имя консьюмерского спана обработки события
+CONSUMER_SPAN_NAME = "book-converter.process"
 
 
 def backoff(attempt: int) -> float:
@@ -83,10 +87,13 @@ class BookEventPublisher:
 
     async def publish_converted(self, event: BookConvertedEvent) -> None:
         exchange = await self._ensure_exchange()
-        # aio-pika 10.x ожидает объект Message, а не голые байты
+        # aio-pika 10.x ожидает объект Message, а не голые байты; в заголовки
+        # внедряем контекст трассировки, чтобы консьюмеры продолжили трассу книги.
         await exchange.publish(
             aio_pika.Message(
-                event.to_json().encode("utf-8"), content_type="application/json"
+                event.to_json().encode("utf-8"),
+                content_type="application/json",
+                headers=inject_trace_headers({}),
             ),
             routing_key=CONVERTED_ROUTING_KEY,
         )
@@ -123,7 +130,13 @@ async def start_consuming(
     queue = await declare_topology(channel, exchange_name)
 
     async def on_message(message):
-        await process_with_retry(message, handler, max_attempts)
+        # Продолжаем трассу книги: извлекаем контекст из заголовков сообщения и
+        # создаём консьюмерский спан в его рамках (единый trace_id во всём конвейере).
+        ctx = extract_context(message.headers)
+        with get_tracer().start_as_current_span(
+            CONSUMER_SPAN_NAME, context=ctx, kind=SpanKind.CONSUMER
+        ):
+            await process_with_retry(message, handler, max_attempts)
 
     await queue.consume(on_message)
     return queue

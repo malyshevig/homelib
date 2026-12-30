@@ -11,12 +11,15 @@
 import logging
 
 from book_catalog.events import MetaReadyEvent
+from book_catalog.tracing import SHA256_ATTRIBUTE, set_span_attribute
 
 logger = logging.getLogger(__name__)
 
 
 async def process_event(event: MetaReadyEvent, *, store) -> None:
     """Индексирует книгу в OpenSearch; повтор той же книги идемпотентен."""
+    # Атрибут книги на консьюмерском спане — для фильтрации трасс по SHA-256
+    set_span_attribute(SHA256_ATTRIBUTE, event.sha256)
     await store.index_book(_build_document(event))
     logger.info("Книга %s проиндексирована в каталоге", event.sha256)
 

@@ -16,8 +16,10 @@ import asyncio
 import logging
 
 import aio_pika
+from opentelemetry.trace import SpanKind
 
 from book_metadata.events import BookMetaReadyEvent
+from book_metadata.tracing import extract_context, get_tracer, inject_trace_headers
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,8 @@ DLX_EXCHANGE = "book-metadata.dlx"
 CONVERTED_ROUTING_KEY = "book.converted"
 # Routing key события, которое публикует сервис
 META_READY_ROUTING_KEY = "book.meta_ready"
+# Имя консьюмерского спана обработки события
+CONSUMER_SPAN_NAME = "book-metadata.process"
 
 
 class MetaReadyPublisher:
@@ -48,9 +52,13 @@ class MetaReadyPublisher:
 
     async def publish_meta_ready(self, event: BookMetaReadyEvent) -> None:
         exchange = await self._ensure_exchange()
+        # В заголовки внедряем контекст трассировки, чтобы консьюмеры продолжили
+        # трассу книги (единый trace_id во всём конвейере).
         await exchange.publish(
             aio_pika.Message(
-                event.to_json().encode("utf-8"), content_type="application/json"
+                event.to_json().encode("utf-8"),
+                content_type="application/json",
+                headers=inject_trace_headers({}),
             ),
             routing_key=META_READY_ROUTING_KEY,
         )
@@ -122,7 +130,13 @@ async def start_consuming(channel, exchange_name: str, handler, max_attempts: in
     queue = await declare_topology(channel, exchange_name)
 
     async def on_message(message):
-        await process_with_retry(message, handler, max_attempts)
+        # Продолжаем трассу книги: извлекаем контекст из заголовков сообщения и
+        # создаём консьюмерский спан в его рамках (единый trace_id во всём конвейере).
+        ctx = extract_context(message.headers)
+        with get_tracer().start_as_current_span(
+            CONSUMER_SPAN_NAME, context=ctx, kind=SpanKind.CONSUMER
+        ):
+            await process_with_retry(message, handler, max_attempts)
 
     await queue.consume(on_message)
     return queue

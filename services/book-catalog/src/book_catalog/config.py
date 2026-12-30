@@ -29,3 +29,7 @@ class Settings(BaseSettings):
     port: int = 8086
     log_level: str = "INFO"
     max_attempts: int = 5
+
+    # Распределённая трассировка (OpenTelemetry → Jaeger)
+    tracing_endpoint: str = "http://localhost:4318/v1/traces"
+    tracing_enabled: bool = True

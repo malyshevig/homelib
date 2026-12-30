@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     opensearch_password: str
     opensearch_index: str = "homelib"
 
+    # Langfuse (LLM-observability, трассировка RAG-потока); best-effort:
+    # без ключей трассировка выключена. Ключи — секреты, в логи не выводятся.
+    langfuse_host: str = "http://chuk:3000"
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+
     # Поведение сервиса
     top_k: int = 5
     port: int = 8088

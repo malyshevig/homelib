@@ -17,6 +17,7 @@ from telegram_book_ingest.book_cards_client import BookCardsClient
 from telegram_book_ingest.filter import BookCandidate, MessageLike, extract_books
 from telegram_book_ingest.publisher import BookEvent, BookPublisher
 from telegram_book_ingest.storage import BookStorage, StoredBook
+from telegram_book_ingest.tracing import SHA256_ATTRIBUTE, get_tracer
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +74,16 @@ async def process_message(
     )
 
     published = 0
+    tracer = get_tracer()
     for candidate, stored in stored_books:
-        event = _event(candidate, stored, dialog_id, dialog_title, dialog_type, message_id, message.date)
-        await publisher.publish(event)
+        # Корневой спан импорта книги — источник единой трассы на книгу во всём
+        # конвейере; контекст спана внедряется в заголовки события при публикации.
+        with tracer.start_as_current_span("ingest-book") as span:
+            span.set_attribute(SHA256_ATTRIBUTE, stored.sha256)
+            span.set_attribute("dialog.id", dialog_id)
+            span.set_attribute("message.id", message_id)
+            event = _event(candidate, stored, dialog_id, dialog_title, dialog_type, message_id, message.date)
+            await publisher.publish(event)
         published += 1
     return ProcessResult(books=len(candidates), published=published, skipped=False)
 

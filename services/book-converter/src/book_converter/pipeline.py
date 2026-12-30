@@ -16,6 +16,7 @@ from book_converter.converters import detect_format, get_converter
 from book_converter.events import BookConvertedEvent, BookIngestedEvent
 from book_converter.rabbitmq import BookEventPublisher
 from book_converter.storage import BookStorage
+from book_converter.tracing import SHA256_ATTRIBUTE, set_span_attribute
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ async def convert_event(
     converter_for=get_converter,
 ) -> str:
     """Конвертирует книгу из события импорта; возвращает статус обработки."""
+    # Атрибут книги на консьюмерском спане — для фильтрации трасс по SHA-256
+    set_span_attribute(SHA256_ATTRIBUTE, event.sha256)
     if await storage.markdown_exists(event.sha256):
         logger.info("Markdown книги %s уже существует, пропуск", event.sha256)
         return "skipped"

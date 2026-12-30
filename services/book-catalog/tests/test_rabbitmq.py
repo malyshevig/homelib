@@ -1,8 +1,12 @@
 """Юнит-тесты слоя RabbitMQ с фейковым соединением/каналом."""
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExportResult
 
+import book_catalog.rabbitmq as rabbitmq_mod
 from book_catalog.rabbitmq import (
+    CONSUMER_SPAN_NAME,
     DLQ_QUEUE,
     DLX_EXCHANGE,
     META_READY_ROUTING_KEY,
@@ -12,8 +16,26 @@ from book_catalog.rabbitmq import (
     process_with_retry,
     start_consuming,
 )
+from book_catalog.tracing import inject_trace_headers
 
 pytestmark = pytest.mark.asyncio
+
+
+class _CapturingExporter:
+    """Экспортёр, собирающий завершённые спаны в переданный список."""
+
+    def __init__(self, spans: list):
+        self._spans = spans
+
+    def export(self, spans):
+        self._spans.extend(spans)
+        return SpanExportResult.SUCCESS
+
+    def shutdown(self):
+        pass
+
+    def force_flush(self, timeout_millis=30000):
+        return True
 
 
 class FakeExchange:
@@ -58,8 +80,9 @@ class FakeChannel:
 
 
 class FakeMessage:
-    def __init__(self, body=b"{}"):
+    def __init__(self, body=b"{}", headers=None):
         self.body = body
+        self.headers = headers if headers is not None else {}
         self.acked = False
         self.rejected = False
 
@@ -176,3 +199,34 @@ async def test_start_consuming_sets_qos_and_registers_consumer() -> None:
 
     assert channel.qos == 1
     assert queue.consumers
+
+
+# --- трассировка: консьюмерский спан -----------------------------------------
+
+
+async def test_on_message_creates_consumer_span(monkeypatch) -> None:
+    """on_message создаёт консьюмерский спан — потомок контекста из заголовков."""
+    captured: list = []
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(_CapturingExporter(captured)))
+    monkeypatch.setattr(rabbitmq_mod, "get_tracer", lambda: provider.get_tracer("test"))
+
+    # Заголовки с контекстом продюсера (traceparent); спан продюсера завершён
+    producer_tracer = TracerProvider().get_tracer("producer")
+    with producer_tracer.start_as_current_span("producer") as producer_span:
+        headers = inject_trace_headers({})
+    producer_trace_id = producer_span.get_span_context().trace_id
+
+    message = FakeMessage(body=b"{}", headers=headers)
+    channel = FakeChannel()
+
+    async def handler(body):
+        return None
+
+    queue = await start_consuming(channel, "homelib.ingest", handler, max_attempts=5)
+    await queue.consumers[0](message)
+
+    consumer_spans = [s for s in captured if s.name == CONSUMER_SPAN_NAME]
+    assert len(consumer_spans) == 1
+    # Консьюмерский спан продолжает трассу продюсера (тот же trace_id)
+    assert consumer_spans[0].context.trace_id == producer_trace_id

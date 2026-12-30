@@ -18,6 +18,7 @@ from book_metadata import db, isbn
 from book_metadata.events import ConvertedBookEvent
 from book_metadata.models import BookMetadata
 from book_metadata.storage import MarkdownStorage
+from book_metadata.tracing import SHA256_ATTRIBUTE, set_span_attribute
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,8 @@ async def process_event(
     sleep=time.sleep,
 ) -> BookMetadata | None:
     """Обрабатывает событие конвертации; возвращает сохранённые BookMetadata или None при пропуске."""
+    # Атрибут книги на консьюмерском спане — для фильтрации трасс по SHA-256
+    set_span_attribute(SHA256_ATTRIBUTE, event.sha256)
     if await db.exists_by_sha256(session, event.sha256):
         logger.info("Метаданные книги %s уже есть, пропуск", event.sha256)
         return None

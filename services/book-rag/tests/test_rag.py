@@ -20,9 +20,11 @@ class FakeChain:
     def __init__(self, answer="Ответ по контексту"):
         self._answer = answer
         self.calls: list[dict] = []
+        self.configs: list[dict | None] = []
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         self.calls.append(payload)
+        self.configs.append(config)
         return self._answer
 
 
@@ -100,3 +102,65 @@ def test_format_context_joins_documents() -> None:
     """Контекст — склейка текстов чанков через разделитель."""
     docs = [_doc("a" * 64, "первый"), _doc("b" * 64, "второй")]
     assert format_context(docs) == "первый\n\nвторой"
+
+
+@pytest.mark.asyncio
+async def test_ask_passes_callbacks_to_chain() -> None:
+    """Колбэки (например, Langfuse) передаются в вызов цепочки для трассировки."""
+    sha = "a" * 64
+    retriever = FakeRetriever([_doc(sha)])
+    chain = FakeChain("ответ")
+    callback = object()  # фейковый колбэк
+    agent = RagAgent(
+        retriever, chain, FakeTitleResolver({sha: "Dune"}), callbacks=[callback]
+    )
+
+    await agent.ask("Вопрос?")
+
+    assert chain.configs[0] == {"callbacks": [callback]}
+
+
+@pytest.mark.asyncio
+async def test_ask_without_callbacks_passes_empty() -> None:
+    """Без колбэков передаётся пустой список (трассировка выключена)."""
+    sha = "a" * 64
+    retriever = FakeRetriever([_doc(sha)])
+    chain = FakeChain("ответ")
+    agent = RagAgent(retriever, chain, FakeTitleResolver({sha: "Dune"}))
+
+    await agent.ask("Вопрос?")
+
+    assert chain.configs[0] == {"callbacks": []}
+
+
+@pytest.mark.asyncio
+async def test_ask_survives_failing_callback() -> None:
+    """Сбой колбэка (например, недоступный Langfuse) не ломает ответ.
+
+    LangChain перехватывает ошибки колбэков (не пробрасывает в вызывающий код),
+    поэтому трассировка best-effort: ответ и ссылки возвращаются как прежде.
+    Здесь — настоящая langchain-цепочка и колбэк, падающий на on_chain_start.
+    """
+    from langchain_core.callbacks import BaseCallbackHandler
+    from langchain_core.runnables import RunnableLambda
+
+    class FailingCallback(BaseCallbackHandler):
+        def on_chain_start(self, *args, **kwargs):
+            raise RuntimeError("сбой колбэка трассировки")
+
+    async def fn(payload):
+        return "ответ"
+
+    sha = "a" * 64
+    retriever = FakeRetriever([_doc(sha)])
+    agent = RagAgent(
+        retriever,
+        RunnableLambda(fn),
+        FakeTitleResolver({sha: "Dune"}),
+        callbacks=[FailingCallback()],
+    )
+
+    answer, references = await agent.ask("Вопрос?")
+
+    assert answer == "ответ"
+    assert references == [{"sha256": sha, "title": "Dune"}]

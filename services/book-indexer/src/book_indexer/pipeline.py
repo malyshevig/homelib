@@ -15,6 +15,7 @@ import tempfile
 
 from book_indexer.chunking import split_into_chunks
 from book_indexer.events import ConvertedBookEvent
+from book_indexer.tracing import SHA256_ATTRIBUTE, set_span_attribute
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ async def process_event(
     chunk_overlap: int,
 ) -> int:
     """Индексирует книгу; возвращает число записанных в Qdrant чанков."""
+    # Атрибут книги на консьюмерском спане — для фильтрации трасс по SHA-256
+    set_span_attribute(SHA256_ATTRIBUTE, event.sha256)
     markdown = await _download_markdown(event.markdown_s3_key, storage)
     chunks = split_into_chunks(
         markdown, chunk_size=chunk_size, chunk_overlap=chunk_overlap

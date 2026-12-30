@@ -101,9 +101,13 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       HEALTH_PORT: "8080"
+      TRACING_ENDPOINT: ${TRACING_ENDPOINT:-http://host.docker.internal:4318/v1/traces}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
     command: ["sh", "-c", "alembic upgrade head && python -m telegram_book_ingest"]
     ports:
       - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,9 +129,13 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       HEALTH_PORT: "8082"
+      TRACING_ENDPOINT: ${TRACING_ENDPOINT:-http://host.docker.internal:4318/v1/traces}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
     command: python -m book_converter
     ports:
       - "8082:8082"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       rabbitmq:
         condition: service_started
@@ -146,9 +154,13 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       HEALTH_PORT: "8083"
+      TRACING_ENDPOINT: ${TRACING_ENDPOINT:-http://host.docker.internal:4318/v1/traces}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
     command: ["sh", "-c", "alembic upgrade head && python -m book_metadata"]
     ports:
       - "8083:8083"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -184,9 +196,13 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       HEALTH_PORT: "8084"
+      TRACING_ENDPOINT: ${TRACING_ENDPOINT:-http://host.docker.internal:4318/v1/traces}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
     command: python -m book_indexer
     ports:
       - "8084:8084"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       rabbitmq:
         condition: service_started
@@ -222,9 +238,13 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
       RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-homelib.ingest}
       PORT: "8086"
+      TRACING_ENDPOINT: ${TRACING_ENDPOINT:-http://host.docker.internal:4318/v1/traces}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
     command: python -m book_catalog
     ports:
       - "8086:8086"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       rabbitmq:
         condition: service_started
@@ -275,6 +295,9 @@ services:
       OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD}
       OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-homelib}
       TOP_K: ${TOP_K:-5}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://chuk:3000}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       PORT: "8088"
     command: python -m book_rag
     ports:

@@ -24,6 +24,7 @@ from book_indexer.health import create_health_app
 from book_indexer.qdrant_store import QdrantStore
 from book_indexer.rabbitmq import start_consuming
 from book_indexer.storage import MarkdownStorage
+from book_indexer.tracing import setup_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +200,7 @@ def main() -> None:
     """Синхронная точка входа: логирование, настройки, запуск цикла."""
     logging.basicConfig(level=logging.INFO)
     settings = Settings()
+    setup_tracing("book-indexer", settings.tracing_endpoint, settings.tracing_enabled)
     try:
         asyncio.run(run(settings))
     except StartupError as exc:

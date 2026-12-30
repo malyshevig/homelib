@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 import pytest
 import pytest_asyncio
 from botocore.exceptions import ClientError
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExportResult
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from telegram_book_ingest import db, pipeline
@@ -240,3 +242,45 @@ async def test_cards_service_unavailable_does_not_advance_cursor(session) -> Non
 
     assert not await db.is_message_processed(session, 5, 50)
     assert await db.get_cursor(session, 5) is None
+
+
+class _CapturingExporter:
+    """Экспортёр, собирающий завершённые спаны в память (для проверки трасс)."""
+
+    def __init__(self):
+        self.spans: list = []
+
+    def export(self, spans):
+        self.spans.extend(spans)
+        return SpanExportResult.SUCCESS
+
+    def shutdown(self):
+        pass
+
+    def force_flush(self, timeout_millis=30000):
+        return True
+
+
+async def test_root_span_created_per_book(session, monkeypatch) -> None:
+    """Конвейер создаёт корневой спан импорта на книгу с атрибутом SHA-256."""
+    exporter = _CapturingExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    # Подменяем трейсер конвейера на локальный провайдер с перехватом спанов
+    monkeypatch.setattr(pipeline, "get_tracer", lambda: provider.get_tracer("test"))
+
+    await db.get_or_create_dialog(session, dialog_id=6, kind="channel")
+    s3, sender, storage, publisher, cards = _components()
+    message = MessageLike(caption="x", date=DATE, attachments=[Attachment("book.epub", 1024, "epub")])
+
+    await pipeline.process_message(
+        message=message, dialog_id=6, dialog_title=None, dialog_type="channel",
+        message_id=60, download=_fixed_download(b"content"), storage=storage,
+        session=session, publisher=publisher, cards_client=cards, max_size_mb=100,
+    )
+
+    book_spans = [s for s in exporter.spans if s.name == "ingest-book"]
+    assert len(book_spans) == 1  # корневой спан на каждую книгу
+    assert book_spans[0].attributes["book.sha256"]  # атрибут SHA-256 установлен
+    assert book_spans[0].attributes["dialog.id"] == 6
+    assert book_spans[0].attributes["message.id"] == 60

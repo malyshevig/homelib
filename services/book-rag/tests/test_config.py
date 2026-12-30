@@ -33,6 +33,22 @@ def test_settings_loads_from_env(monkeypatch) -> None:
     assert settings.top_k == 5
     assert settings.port == 8088
     assert settings.log_level == "INFO"
+    # Langfuse: хост по умолчанию, ключи не заданы (трассировка выключена)
+    assert settings.langfuse_host == "http://chuk:3000"
+    assert settings.langfuse_public_key is None
+    assert settings.langfuse_secret_key is None
+
+
+def test_settings_reads_langfuse_keys(monkeypatch) -> None:
+    """Ключи Langfuse читаются из окружения."""
+    _set_env(monkeypatch)
+    monkeypatch.setenv("LANGFUSE_HOST", "http://langfuse:3000")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
+    settings = Settings(_env_file=None)
+    assert settings.langfuse_host == "http://langfuse:3000"
+    assert settings.langfuse_public_key == "pk-lf-test"
+    assert settings.langfuse_secret_key == "sk-lf-test"
 
 
 @pytest.mark.parametrize("missing", sorted(_FULL_ENV))

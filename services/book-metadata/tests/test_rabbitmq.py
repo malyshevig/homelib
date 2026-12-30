@@ -4,9 +4,13 @@ import json
 from datetime import datetime, timezone
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExportResult
 
+import book_metadata.rabbitmq as rabbitmq_mod
 from book_metadata.events import BookMetaReadyEvent
 from book_metadata.rabbitmq import (
+    CONSUMER_SPAN_NAME,
     CONVERTED_ROUTING_KEY,
     DLQ_QUEUE,
     DLX_EXCHANGE,
@@ -18,8 +22,26 @@ from book_metadata.rabbitmq import (
     process_with_retry,
     start_consuming,
 )
+from book_metadata.tracing import inject_trace_headers
 
 pytestmark = pytest.mark.asyncio
+
+
+class _CapturingExporter:
+    """Экспортёр, собирающий завершённые спаны в переданный список."""
+
+    def __init__(self, spans: list):
+        self._spans = spans
+
+    def export(self, spans):
+        self._spans.extend(spans)
+        return SpanExportResult.SUCCESS
+
+    def shutdown(self):
+        pass
+
+    def force_flush(self, timeout_millis=30000):
+        return True
 
 
 class FakeExchange:
@@ -66,8 +88,9 @@ class FakeChannel:
 
 
 class FakeMessage:
-    def __init__(self, body=b"{}"):
+    def __init__(self, body=b"{}", headers=None):
         self.body = body
+        self.headers = headers if headers is not None else {}
         self.acked = False
         self.rejected = False
 
@@ -201,3 +224,57 @@ async def test_publish_meta_ready_sends_to_exchange() -> None:
     assert payload["sha256"] == "a" * 64
     assert payload["isbn"] == "9780306406157"
     assert payload["event_version"] == 1
+
+
+# --- трассировка: внедрение и консьюмерский спан -----------------------------
+
+
+async def test_publish_meta_ready_injects_traceparent() -> None:
+    """publish_meta_ready внедряет traceparent в заголовки сообщения."""
+    channel = FakeChannel()
+    publisher = MetaReadyPublisher(channel, "homelib.ingest")
+    event = BookMetaReadyEvent(
+        sha256="a" * 64,
+        isbn="9780306406157",
+        markdown_s3_key="markdown/x.md",
+        title="Book",
+        authors=["A"],
+        source="openl",
+        enriched_at=datetime(2026, 12, 27, tzinfo=timezone.utc),
+    )
+    tracer = TracerProvider().get_tracer("test")
+
+    with tracer.start_as_current_span("root"):
+        await publisher.publish_meta_ready(event)
+
+    message, routing_key = channel.exchanges["homelib.ingest"].published[0]
+    assert routing_key == META_READY_ROUTING_KEY
+    assert "traceparent" in message.headers
+
+
+async def test_on_message_creates_consumer_span(monkeypatch) -> None:
+    """on_message создаёт консьюмерский спан — потомок контекста из заголовков."""
+    captured: list = []
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(_CapturingExporter(captured)))
+    monkeypatch.setattr(rabbitmq_mod, "get_tracer", lambda: provider.get_tracer("test"))
+
+    # Заголовки с контекстом продюсера (traceparent); спан продюсера завершён
+    producer_tracer = TracerProvider().get_tracer("producer")
+    with producer_tracer.start_as_current_span("producer") as producer_span:
+        headers = inject_trace_headers({})
+    producer_trace_id = producer_span.get_span_context().trace_id
+
+    message = FakeMessage(body=b"{}", headers=headers)
+    channel = FakeChannel()
+
+    async def handler(body):
+        return None
+
+    queue = await start_consuming(channel, "homelib.ingest", handler, max_attempts=5)
+    await queue.consumers[0](message)
+
+    consumer_spans = [s for s in captured if s.name == CONSUMER_SPAN_NAME]
+    assert len(consumer_spans) == 1
+    # Консьюмерский спан продолжает трассу продюсера (тот же trace_id)
+    assert consumer_spans[0].context.trace_id == producer_trace_id

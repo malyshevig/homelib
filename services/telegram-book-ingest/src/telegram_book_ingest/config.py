@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     max_file_size_mb: int
 
+    # Распределённая трассировка (OpenTelemetry → Jaeger)
+    tracing_endpoint: str = "http://localhost:4318/v1/traces"
+    tracing_enabled: bool = True
+
     @field_validator("telegram_folder")
     @classmethod
     def _folder_required(cls, value: str) -> str:

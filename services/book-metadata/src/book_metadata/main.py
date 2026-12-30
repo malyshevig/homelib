@@ -22,6 +22,7 @@ from book_metadata.health import create_health_app
 from book_metadata.models import BookMetadata
 from book_metadata.rabbitmq import MetaReadyPublisher, start_consuming
 from book_metadata.storage import MarkdownStorage
+from book_metadata.tracing import setup_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +186,7 @@ def main() -> None:
     """Синхронная точка входа: логирование, настройки, запуск цикла."""
     logging.basicConfig(level=logging.INFO)
     settings = Settings()
+    setup_tracing("book-metadata", settings.tracing_endpoint, settings.tracing_enabled)
     try:
         asyncio.run(run(settings))
     except StartupError as exc:

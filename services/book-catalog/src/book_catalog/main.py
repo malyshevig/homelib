@@ -21,6 +21,7 @@ from book_catalog.config import Settings
 from book_catalog.events import MetaReadyEvent
 from book_catalog.opensearch_store import OpenSearchStore
 from book_catalog.rabbitmq import start_consuming
+from book_catalog.tracing import setup_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,7 @@ def main() -> None:
     """Синхронная точка входа: логирование, настройки, запуск цикла."""
     logging.basicConfig(level=logging.INFO)
     settings = Settings()
+    setup_tracing("book-catalog", settings.tracing_endpoint, settings.tracing_enabled)
     try:
         asyncio.run(run(settings))
     except StartupError as exc:

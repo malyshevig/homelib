@@ -14,6 +14,9 @@ import asyncio
 import logging
 
 import aio_pika
+from opentelemetry.trace import SpanKind
+
+from book_catalog.tracing import extract_context, get_tracer
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +26,8 @@ DLQ_QUEUE = "book-catalog.dlq"
 DLX_EXCHANGE = "book-catalog.dlx"
 # Routing key в exchange homelib.ingest — событие, которое потребляет сервис
 META_READY_ROUTING_KEY = "book.meta_ready"
+# Имя консьюмерского спана обработки события
+CONSUMER_SPAN_NAME = "book-catalog.process"
 
 
 def backoff(attempt: int) -> float:
@@ -91,7 +96,13 @@ async def start_consuming(channel, exchange_name: str, handler, max_attempts: in
     queue = await declare_topology(channel, exchange_name)
 
     async def on_message(message):
-        await process_with_retry(message, handler, max_attempts)
+        # Продолжаем трассу книги: извлекаем контекст из заголовков сообщения и
+        # создаём консьюмерский спан в его рамках (единый trace_id во всём конвейере).
+        ctx = extract_context(message.headers)
+        with get_tracer().start_as_current_span(
+            CONSUMER_SPAN_NAME, context=ctx, kind=SpanKind.CONSUMER
+        ):
+            await process_with_retry(message, handler, max_attempts)
 
     await queue.consume(on_message)
     return queue
