@@ -1,0 +1,5 @@
+# Артефакты, не нужные в образе.
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

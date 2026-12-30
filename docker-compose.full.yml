@@ -261,6 +261,30 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  # --- RAG-агент вопрос-ответ (LangChain + Qwen, REST :8088) ----------------
+  book-rag:
+    build: ./services/book-rag
+    restart: unless-stopped
+    environment:
+      BOOK_SEARCH_URL: http://book-search:8085
+      LLM_URL: ${LLM_URL:-http://chuk:8000/v1}
+      LLM_MODEL: ${LLM_MODEL:-Qwen/Qwen4-35B-A3B-FP8}
+      LLM_API_KEY: ${LLM_API_KEY:-EMPTY}
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_USER: ${OPENSEARCH_USER}
+      OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD}
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-homelib}
+      TOP_K: ${TOP_K:-5}
+      PORT: "8088"
+    command: python -m book_rag
+    ports:
+      - "8088:8088"
+    depends_on:
+      book-search:
+        condition: service_started
+      opensearch:
+        condition: service_started
+
 volumes:
   postgres-data:
   minio-data:
