@@ -4,21 +4,21 @@
 
 ## Состояние репозитория
 
-- Прикладного кода нет: `main.py` — шаблон PyCharm, `pyproject.toml` объявляет `homelib` (Python `>=3.12`) без зависимостей.
-- `.venv` существует, но пуст: `pytest` и другие пакеты не установлены. Тестового раннера в проекте пока нет — не выдумывай команды тестов.
+- 9 микросервисов в `services/`: telegram-book-ingest, book-cards, book-converter, book-metadata, book-indexer, book-search, book-catalog, book-web, book-rag. У каждого свой `.venv` с установленным pytest — тесты запускаются по сервису: `cd services/<name> && .venv/bin/python -m pytest -q`.
+- `docker-compose.yml` — развёртывание сервисов и внешней инфраструктуры (PostgreSQL, MinIO/S3, RabbitMQ, OpenSearch, Jaeger); переменные окружения — в `.env` (в репозиторий не попадает).
 - Git-репозиторий есть, `origin` → `https://github.com/malyshevig/homelib.git`.
-- `openspec/specs/` и `openspec/changes/archive/` пусты: дельта-спеки ещё не синхронизированы в основные.
+- `openspec/specs/` — 10 основных спецификаций; все изменения заархивированы в `openspec/changes/archive/`.
 
 ## OpenSpec
 
 - CLI: `openspec` 2.4.2 (`~/.local/bin/openspec`).
-- Активное изменение: `telegram-book-ingest` — планирование завершено, реализация не начата (0/14 задач). Артефакты: `openspec/changes/telegram-book-ingest/{proposal,design,tasks}.md` и `specs/telegram-book-ingest/spec.md`.
+- Активных изменений нет; все 14 заархивированы (последнее — `2026-12-31-book-web-no-metadata-reprocess`).
 - `openspec/config.yaml` валиден: `schema: spec-driven`, заполненный `context`, `rules: {}`, `operations.apply.guidance`. Игнорируемые CLI ключи (`profile`, `language`, `agent`) из него убраны, дубля `schema` нет.
 - Проверки: `openspec context`, `openspec list`, `openspec list --specs`, `openspec validate --all`.
 
 ## Уже согласованные решения по telegram-book-ingest
 
-Не пересматривать без явного запроса — детали в `design.md`:
+Не пересматривать без явного запроса — детали в `openspec/specs/telegram-book-ingest/spec.md` и архивном изменении `2026-12-27-telegram-book-ingest`:
 
 - Источник диалогов — папка чатов в Telegram (`TELEGRAM_FOLDER`): `GetDialogFiltersRequest()` → фильтр по названию → чаты через `iter_messages()`, состав папки перечитывается периодически.
 - Курсор — timestamp последнего обработанного сообщения (`dialogs.cursor_message_at`), а не `message_id`; для нового диалога применяется окно `BACKFILL_DAYS`.
@@ -30,7 +30,7 @@
 
 ## Открытые вопросы
 
-- **book-metadata: что делать с книгами, для которых метаданные не найдены ни в одном источнике** (Open Library, wiki, Google Books)? Сейчас такая книга просто пропускается и не попадает в каталог (пример: Kayl «Познакомьтесь, JavaScript», ISBN 9785446118755 — нет в Open Library, wiki недоступен, Google Books отдал 429). Возможные направления: заводить карточку без библиографии (из данных Telegram: название из caption/имени файла); помечать книгу как «требует ручного ввода»; добавить источники с извлечением названия/авторов из самого Markdown; подключить ISBNdb/другие регистры isbnlib. Решение не принято.
+- **book-metadata: что делать с книгами, для которых метаданные не найдены ни в одном источнике** (цепочка fallback openl→wiki→goob уже реализована)? Сейчас такая книга просто пропускается и не попадает в каталог (пример: Kayl «Познакомьтесь, JavaScript», ISBN 9785446118755 — нет ни в одном из трёх источников). Возможные направления: заводить карточку без библиографии (из данных Telegram: название из caption/имени файла); помечать книгу как «требует ручного ввода»; добавить источники с извлечением названия/авторов из самого Markdown; подключить ISBNdb/другие регистры isbnlib. Решение не принято.
 
 ## Конвенции
 
