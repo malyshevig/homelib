@@ -9,6 +9,8 @@ dependencies = [
     "asyncpg>=0.29",
     "httpx>=0.27",
     "boto3>=1.34",
+    # публикация событий конвейера (book.converted/book.ingested) по кнопке повторной обработки
+    "aio_pika>=9.4",
     # pymupdf 2.x тянет тяжёлый ML-стек (numpy, onnxruntime, pymupdf-layout);
     # для рендера первой страницы достаточно самодостаточной ветки 1.x
     "pymupdf>=1.24,<2",

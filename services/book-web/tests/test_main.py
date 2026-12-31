@@ -19,6 +19,7 @@ def _settings() -> Settings:
         s3_bucket="homelib",
         s3_access_key="key",
         s3_secret_key="secret",
+        rabbitmq_url="amqp://guest:guest@localhost:5672/",
         _env_file=None,
     )
 
@@ -49,10 +50,34 @@ class FakeS3:
         return {}
 
 
-def _patch(monkeypatch, *, os_ok: bool = True, s3_ok: bool = True) -> None:
-    """Ставит фейки OpenSearch и S3 для теста prepare."""
+class FakeChannel:
+    """Фейк канала RabbitMQ."""
+
+    async def close(self):
+        pass
+
+
+class FakeRabbitConnection:
+    """Фейк соединения RabbitMQ."""
+
+    async def channel(self):
+        return FakeChannel()
+
+    async def close(self):
+        pass
+
+
+def _patch(monkeypatch, *, os_ok: bool = True, s3_ok: bool = True, rabbit_ok: bool = True) -> None:
+    """Ставит фейки OpenSearch, S3 и RabbitMQ для теста prepare."""
     monkeypatch.setattr(main_module, "_make_opensearch_client", lambda s: FakeOpenSearchClient(os_ok))
     monkeypatch.setattr(main_module, "_make_s3_client", lambda s: FakeS3(s3_ok))
+
+    async def fake_connect(url):
+        if not rabbit_ok:
+            raise ConnectionError("rabbit down")
+        return FakeRabbitConnection()
+
+    monkeypatch.setattr(main_module.aio_pika, "connect_robust", fake_connect)
 
 
 @pytest.mark.asyncio
@@ -72,9 +97,17 @@ async def test_prepare_raises_when_s3_unavailable(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_prepare_raises_when_rabbit_unavailable(monkeypatch) -> None:
+    """Недоступный RabbitMQ при старте — понятная StartupError."""
+    _patch(monkeypatch, os_ok=True, s3_ok=True, rabbit_ok=False)
+    with pytest.raises(StartupError, match="RabbitMQ"):
+        await prepare(_settings())
+
+
+@pytest.mark.asyncio
 async def test_prepare_succeeds_when_resources_up(monkeypatch) -> None:
-    """OpenSearch и S3 доступны — prepare возвращает приложение и cleanup."""
-    _patch(monkeypatch, os_ok=True, s3_ok=True)
+    """OpenSearch, S3 и RabbitMQ доступны — prepare возвращает приложение и cleanup."""
+    _patch(monkeypatch, os_ok=True, s3_ok=True, rabbit_ok=True)
 
     app, cleanup = await prepare(_settings())
 

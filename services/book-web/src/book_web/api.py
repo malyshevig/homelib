@@ -21,12 +21,16 @@ def create_app(
     metadata_db,
     cards_client,
     first_page,
+    markdown_storage,
+    publisher,
     checks,
 ) -> FastAPI:
     """Создаёт FastAPI-приложение с API и health-эндпоинтами.
 
     ``search`` — BookSearch (OpenSearch), ``metadata_db`` — BookMetadataDB,
     ``cards_client`` — BookCardsClient, ``first_page`` — FirstPageRenderer,
+    ``markdown_storage`` — MarkdownStorage (проверка markdown в S3),
+    ``publisher`` — BookEventPublisher (RabbitMQ),
     ``checks`` — именованные проверки готовности (OpenSearch, S3).
     """
     app = FastAPI(title="book-web")
@@ -57,6 +61,38 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 — сбой book-metadata = 503
             raise HTTPException(status_code=503, detail=f"book-metadata недоступен: {exc}") from exc
 
+    @app.get("/api/books/without-metadata")
+    async def list_books_without_metadata(limit: int = Query(100, ge=1, le=_MAX_LIMIT)):
+        """Книги из book-cards, отсутствующие в book_metadata (не дошли до каталога).
+
+        Определяется ДО ``/api/books/{sha256}``, иначе FastAPI сматчит
+        ``without-metadata`` как ``sha256``.
+        """
+        try:
+            all_books = await cards_client.list_books()
+        except Exception as exc:  # noqa: BLE001 — сбой book-cards = 502
+            raise HTTPException(status_code=502, detail=f"book-cards недоступен: {exc}") from exc
+        try:
+            with_metadata = await metadata_db.list_sha256s()
+        except Exception as exc:  # noqa: BLE001 — сбой book-metadata = 503
+            raise HTTPException(status_code=503, detail=f"book-metadata недоступен: {exc}") from exc
+
+        missing = [b for b in all_books if b.get("sha256") not in with_metadata]
+        result = []
+        for book in missing[:limit]:
+            sha = book.get("sha256")
+            result.append(
+                {
+                    "sha256": sha,
+                    "s3_key": book.get("s3_key"),
+                    "mime_type": book.get("mime_type"),
+                    "size_bytes": book.get("size_bytes"),
+                    "created_at": book.get("created_at"),
+                    "has_markdown": await markdown_storage.markdown_exists(sha),
+                }
+            )
+        return result
+
     @app.get("/api/books/{sha256}")
     async def get_book(sha256: str):
         try:
@@ -82,4 +118,61 @@ def create_app(
         # Для не-PDF — заглушка (без ошибки)
         return Response(content=png if png is not None else placeholder_png(), media_type="image/png")
 
+    @app.post("/api/books/{sha256}/reprocess")
+    async def reprocess_book(sha256: str):
+        """Повторная обработка книги: публикация book.converted или book.ingested."""
+        try:
+            card = await cards_client.get_card(sha256)
+        except Exception as exc:  # noqa: BLE001 — сбой book-cards = 502
+            raise HTTPException(status_code=502, detail=f"book-cards недоступен: {exc}") from exc
+        if card is None:
+            raise HTTPException(status_code=404, detail="Книга не найдена")
+
+        s3_key = card.get("s3_key")
+        mime_type = card.get("mime_type")
+        # markdown_exists не бросает (ошибку S3 трактует как «markdown нет»)
+        has_markdown = await markdown_storage.markdown_exists(sha256)
+
+        try:
+            if has_markdown:
+                await publisher.publish_converted(
+                    sha256=sha256,
+                    s3_key=s3_key,
+                    markdown_s3_key=f"markdown/{sha256}.md",
+                    fmt=_detect_format(s3_key, mime_type),
+                )
+            else:
+                await publisher.publish_ingested(
+                    sha256=sha256,
+                    s3_key=s3_key,
+                    mime_type=mime_type,
+                    filename=_filename_from_key(s3_key),
+                )
+        except Exception as exc:  # noqa: BLE001 — сбой RabbitMQ = 503
+            raise HTTPException(status_code=503, detail=f"RabbitMQ недоступен: {exc}") from exc
+
+        return {"status": "reprocess_scheduled", "sha256": sha256, "has_markdown": has_markdown}
+
     return app
+
+
+# Расширения поддерживаемых книжных форматов (для поля format события)
+_KNOWN_FORMATS = frozenset({"pdf", "epub", "fb2", "djvu", "mobi", "azw3"})
+
+
+def _detect_format(s3_key: str | None, mime_type: str | None) -> str:
+    """Формат книги по расширению s3_key либо MIME-типу; дефолт — pdf."""
+    if s3_key and "." in s3_key:
+        ext = s3_key.rsplit(".", 1)[-1].lower()
+        if ext in _KNOWN_FORMATS:
+            return ext
+    if mime_type == "application/epub+zip":
+        return "epub"
+    return "pdf"
+
+
+def _filename_from_key(s3_key: str | None) -> str | None:
+    """Имя файла из ключа S3 (последний сегмент пути) или ``None``."""
+    if not s3_key:
+        return None
+    return s3_key.rsplit("/", 1)[-1] or None

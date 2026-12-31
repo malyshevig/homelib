@@ -44,4 +44,21 @@ export function firstPageUrl(sha256) {
   return `/api/books/${sha256}/first-page`;
 }
 
+// Список книг без метаданных: импортированные (book-cards), но не дошедшие
+// до каталога (нет записи в book_metadata). Каждая — с признаком has_markdown.
+export function listBooksWithoutMetadata(limit = 100) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  return _getJson(`/api/books/without-metadata?${params.toString()}`);
+}
+
+// Повторная обработка книги: публикация события в RabbitMQ (book.converted
+// или book.ingested — сервер решает по наличию markdown в S3).
+export async function reprocessBook(sha256) {
+  const response = await fetch(`/api/books/${sha256}/reprocess`, { method: "POST" });
+  if (!response.ok) {
+    throw new Error(`Ошибка ${response.status}: не удалось запустить повторную обработку`);
+  }
+  return response.json();
+}
+
 export { JSON_HEADERS };

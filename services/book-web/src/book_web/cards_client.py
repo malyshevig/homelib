@@ -32,6 +32,13 @@ class BookCardsClient:
             raise BookCardsError(f"GET /v1/books/{sha256} вернул код {response.status_code}")
         return response.json()
 
+    async def list_books(self) -> list[dict[str, Any]]:
+        """Список всех карточек книг (sha256, s3_key, mime_type, size_bytes, ...)."""
+        response = await self._client.get(f"{self._base_url}/v1/books")
+        if response.status_code != 200:
+            raise BookCardsError(f"GET /v1/books вернул код {response.status_code}")
+        return response.json()
+
     async def aclose(self) -> None:
         """Закрывает underlying HTTP-клиент."""
         await self._client.aclose()

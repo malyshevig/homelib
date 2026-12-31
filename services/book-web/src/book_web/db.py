@@ -69,3 +69,13 @@ class BookMetadataDB:
             )
             row = result.first()
             return dict(row._mapping) if row is not None else None
+
+    async def list_sha256s(self) -> set[str]:
+        """SHA-256 всех книг с записью метаданных.
+
+        Используется для списка «книги без метаданных»: книги из book-cards,
+        отсутствующие в этом множестве, ещё не дошли до каталога.
+        """
+        async with self._sessionmaker() as session:
+            result = await session.execute(text("SELECT sha256 FROM book_metadata"))
+            return {row.sha256 for row in result}

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # Сервис карточек книг (s3_key и mime_type оригинала)
     book_cards_url: str
 
+    # Внешний RabbitMQ (публикация событий повторной обработки книг)
+    rabbitmq_url: str
+
     # Внешнее объектное хранилище (оригиналы книг для рендера первой страницы)
     s3_endpoint_url: str
     s3_bucket: str

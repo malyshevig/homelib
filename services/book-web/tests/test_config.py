@@ -16,6 +16,7 @@ _FULL_ENV = {
     "S3_BUCKET": "homelib",
     "S3_ACCESS_KEY": "key",
     "S3_SECRET_KEY": "secret",
+    "RABBITMQ_URL": "amqp://guest:guest@localhost:5672/",
 }
 
 

@@ -20,10 +20,11 @@ class FakeSearch:
 
 
 class FakeMetadataDB:
-    def __init__(self, authors=None, publishers=None, card=None, fail=False):
+    def __init__(self, authors=None, publishers=None, card=None, sha256s=None, fail=False):
         self._authors = authors or []
         self._publishers = publishers or []
         self._card = card
+        self._sha256s = sha256s or set()
         self._fail = fail
         self.author_calls = []
         self.publisher_calls = []
@@ -45,16 +46,27 @@ class FakeMetadataDB:
             raise ConnectionError("db down")
         return self._card
 
+    async def list_sha256s(self):
+        if self._fail:
+            raise ConnectionError("db down")
+        return self._sha256s
+
 
 class FakeCardsClient:
-    def __init__(self, card=None, fail=False):
+    def __init__(self, card=None, books=None, fail=False):
         self._card = card
+        self._books = books or []
         self._fail = fail
 
     async def get_card(self, sha256):
         if self._fail:
             raise ConnectionError("book-cards down")
         return self._card
+
+    async def list_books(self):
+        if self._fail:
+            raise ConnectionError("book-cards down")
+        return self._books
 
 
 class FakeFirstPage:
@@ -68,17 +80,53 @@ class FakeFirstPage:
         return self._png
 
 
+class FakeMarkdownStorage:
+    def __init__(self, exists=False):
+        self._exists = exists
+        self.calls = []
+
+    async def markdown_exists(self, sha256):
+        self.calls.append(sha256)
+        return self._exists
+
+
+class FakePublisher:
+    def __init__(self, fail=False):
+        self._fail = fail
+        self.converted = []
+        self.ingested = []
+
+    async def publish_converted(self, **kwargs):
+        if self._fail:
+            raise ConnectionError("rabbit down")
+        self.converted.append(kwargs)
+
+    async def publish_ingested(self, **kwargs):
+        if self._fail:
+            raise ConnectionError("rabbit down")
+        self.ingested.append(kwargs)
+
+
 async def _ok():
     return True
 
 
-def _client(search=None, metadata_db=None, cards_client=None, first_page=None) -> TestClient:
+def _client(
+    search=None,
+    metadata_db=None,
+    cards_client=None,
+    first_page=None,
+    markdown_storage=None,
+    publisher=None,
+) -> TestClient:
     return TestClient(
         create_app(
             search or FakeSearch(),
             metadata_db or FakeMetadataDB(),
             cards_client or FakeCardsClient(),
             first_page or FakeFirstPage(),
+            markdown_storage or FakeMarkdownStorage(),
+            publisher or FakePublisher(),
             {"opensearch": _ok, "s3": _ok},
         )
     )
@@ -192,3 +240,112 @@ def test_first_page_render_failure_returns_502() -> None:
     cards = FakeCardsClient(card={"s3_key": "books/a.pdf", "mime_type": "application/pdf"})
     client = _client(cards_client=cards, first_page=FakeFirstPage(fail=True))
     assert client.get(f"/api/books/{'a' * 64}/first-page").status_code == 502
+
+
+# --- /api/books/without-metadata --------------------------------------------
+
+
+def test_without_metadata_returns_books_missing_from_meta() -> None:
+    """Возвращает книги из book-cards, отсутствующие в book_metadata, с has_markdown."""
+    sha_a, sha_b = "a" * 64, "b" * 64
+    cards = FakeCardsClient(
+        books=[
+            {"sha256": sha_a, "s3_key": f"books/{sha_a}.pdf", "mime_type": "application/pdf", "size_bytes": 100, "created_at": "2026-01-01"},
+            {"sha256": sha_b, "s3_key": f"books/{sha_b}.pdf", "mime_type": "application/pdf", "size_bytes": 200, "created_at": "2026-01-02"},
+        ]
+    )
+    client = _client(
+        cards_client=cards,
+        metadata_db=FakeMetadataDB(sha256s={sha_b}),
+        markdown_storage=FakeMarkdownStorage(exists=True),
+    )
+
+    response = client.get("/api/books/without-metadata")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 1
+    assert data[0]["sha256"] == sha_a
+    assert data[0]["has_markdown"] is True
+
+
+def test_without_metadata_empty_when_all_enriched() -> None:
+    """Все книги имеют метаданные — пустой список."""
+    sha_a = "a" * 64
+    cards = FakeCardsClient(books=[{"sha256": sha_a, "s3_key": f"books/{sha_a}.pdf"}])
+    client = _client(cards_client=cards, metadata_db=FakeMetadataDB(sha256s={sha_a}))
+    assert client.get("/api/books/without-metadata").json() == []
+
+
+def test_without_metadata_cards_unavailable_returns_502() -> None:
+    """Недоступность book-cards — 502, процесс не падает."""
+    client = _client(cards_client=FakeCardsClient(fail=True))
+    assert client.get("/api/books/without-metadata").status_code == 502
+
+
+# --- /api/books/{sha256}/reprocess ------------------------------------------
+
+
+def test_reprocess_publishes_converted_when_markdown_exists() -> None:
+    """Markdown есть — публикуется book.converted (повтор обогащения)."""
+    sha = "a" * 64
+    cards = FakeCardsClient(
+        card={"sha256": sha, "s3_key": f"books/{sha}.pdf", "mime_type": "application/pdf"}
+    )
+    publisher = FakePublisher()
+    client = _client(
+        cards_client=cards,
+        markdown_storage=FakeMarkdownStorage(exists=True),
+        publisher=publisher,
+    )
+
+    response = client.post(f"/api/books/{sha}/reprocess")
+
+    assert response.status_code == 200
+    assert response.json()["has_markdown"] is True
+    assert len(publisher.converted) == 1
+    assert publisher.converted[0]["sha256"] == sha
+    assert publisher.converted[0]["markdown_s3_key"] == f"markdown/{sha}.md"
+    assert publisher.ingested == []
+
+
+def test_reprocess_publishes_ingested_when_no_markdown() -> None:
+    """Markdown нет — публикуется book.ingested (повторная конвертация)."""
+    sha = "a" * 64
+    cards = FakeCardsClient(
+        card={"sha256": sha, "s3_key": f"books/{sha}.pdf", "mime_type": "application/pdf"}
+    )
+    publisher = FakePublisher()
+    client = _client(
+        cards_client=cards,
+        markdown_storage=FakeMarkdownStorage(exists=False),
+        publisher=publisher,
+    )
+
+    response = client.post(f"/api/books/{sha}/reprocess")
+
+    assert response.status_code == 200
+    assert response.json()["has_markdown"] is False
+    assert len(publisher.ingested) == 1
+    assert publisher.ingested[0]["sha256"] == sha
+    assert publisher.converted == []
+
+
+def test_reprocess_book_not_found_returns_404() -> None:
+    """Книги нет в book-cards — 404."""
+    client = _client(cards_client=FakeCardsClient(card=None))
+    assert client.post(f"/api/books/{'b' * 64}/reprocess").status_code == 404
+
+
+def test_reprocess_rabbit_unavailable_returns_503() -> None:
+    """Недоступность RabbitMQ при публикации — 503, процесс не падает."""
+    sha = "a" * 64
+    cards = FakeCardsClient(
+        card={"sha256": sha, "s3_key": f"books/{sha}.pdf", "mime_type": "application/pdf"}
+    )
+    client = _client(
+        cards_client=cards,
+        markdown_storage=FakeMarkdownStorage(exists=True),
+        publisher=FakePublisher(fail=True),
+    )
+    assert client.post(f"/api/books/{sha}/reprocess").status_code == 503
