@@ -59,12 +59,10 @@ async def test_process_event_success(monkeypatch) -> None:
     monkeypatch.setattr(
         pipeline.isbn,
         "fetch_metadata",
-        lambda *a, **k: {
-            "Title": "Book",
-            "Authors": ["A"],
-            "Publisher": "P",
-            "Year": 2020,
-        },
+        lambda *a, **k: (
+            {"Title": "Book", "Authors": ["A"], "Publisher": "P", "Year": 2020},
+            "openl",
+        ),
     )
     storage = FakeStorage(MD_WITH_ISBN)
 
@@ -72,7 +70,7 @@ async def test_process_event_success(monkeypatch) -> None:
         _event(),
         session=FakeSession(),
         storage=storage,
-        metadata_service="openl",
+        metadata_services=("openl",),
         sleep=lambda d: None,
     )
 
@@ -122,10 +120,10 @@ async def test_process_event_skips_without_isbn(monkeypatch) -> None:
 
 
 async def test_process_event_skips_when_metadata_not_found(monkeypatch) -> None:
-    """ISBN не найден в сервисе (пустой ответ) — пропуск без сохранения."""
+    """ISBN не найден ни в одном сервисе (None) — пропуск без сохранения."""
     saved: list = []
     _patch_db(monkeypatch, exists=False, saved=saved)
-    monkeypatch.setattr(pipeline.isbn, "fetch_metadata", lambda *a, **k: {})
+    monkeypatch.setattr(pipeline.isbn, "fetch_metadata", lambda *a, **k: None)
     storage = FakeStorage(MD_WITH_ISBN)
 
     metadata = await pipeline.process_event(

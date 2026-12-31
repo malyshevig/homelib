@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 
+from telethon import types
+
 from telegram_book_ingest.filter import (
     Attachment,
     BookCandidate,
@@ -88,15 +90,31 @@ class _FakeFile:
 class _FakeMessage:
     """Фейк сообщения Telethon."""
 
-    def __init__(self, message=None, date=None, file=None):
+    def __init__(self, message=None, date=None, file=None, media=None):
         self.message = message
         self.date = date
         self.file = file
+        self.media = media
 
 
 def test_from_telethon_message_extracts_document() -> None:
     """Сообщение с документом даёт вложение с именем и размером."""
-    message = _FakeMessage(message="Название", date=DATE, file=_FakeFile("book.epub", 2048, "epub"))
+    document = types.Document(
+        id=1,
+        access_hash=2,
+        file_reference=b"",
+        date=DATE,
+        mime_type="epub",
+        size=2048,
+        dc_id=2,
+        attributes=[],
+    )
+    message = _FakeMessage(
+        message="Название",
+        date=DATE,
+        file=_FakeFile("book.epub", 2048, "epub"),
+        media=types.MessageMediaDocument(document=document),
+    )
 
     result = from_telethon_message(message)
 

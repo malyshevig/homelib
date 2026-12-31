@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import AsyncIterable, Awaitable, Callable
 
 from telethon.errors import FloodWaitError
-from telethon.tl.types import PeerChannel, PeerChat, PeerUser
+from telethon.tl.types import InputMessagesFilterDocument, PeerChannel, PeerChat, PeerUser
 
 from telegram_book_ingest.folder import FolderDialog
 
@@ -45,16 +45,26 @@ async def collect_dialog(
     пробрасывает вызывающему: изоляцию диалогов делает :func:`collect_dialogs`.
     """
     last_cursor = cursor
+    processed = 0
     while True:
         try:
             async for message in iterate(last_cursor):
                 if should_stop is not None and should_stop():
+                    logger.info(
+                        "Диалог %s: остановка, обработано сообщений: %d",
+                        dialog.id, processed,
+                    )
                     return last_cursor
                 message_date = _message_date(message)
                 if last_cursor is not None and message_date < last_cursor:
                     continue  # сообщение старее курсора — вне окна загрузки
                 await on_message(message)
                 last_cursor = message_date
+                processed += 1
+            logger.info(
+                "Диалог %s: сбор завершён, обработано сообщений: %d, курсор: %s",
+                dialog.id, processed, last_cursor,
+            )
             return last_cursor
         except FloodWaitError as exc:
             logger.warning(
@@ -101,13 +111,26 @@ def _peer(dialog: FolderDialog):
 def telethon_iterate(client, dialog: FolderDialog) -> MessageIterator:
     """Создаёт итератор сообщений диалога через ``client.iter_messages``.
 
-    ВНИМАНИЕ: семантику ``offset_date``/``reverse`` нужно сверить с живым
-    клиентом на этапе интеграции; здесь зафиксирована точка подключения
-    ``iter_messages`` и порядок «по возрастанию» для обхода истории.
+    Порядок — по возрастанию (``reverse=True``): от старых сообщений к новым.
+    Это нужно коллектору, который пропускает всё старше курсора и двигает
+    курсор вперёд по мере обработки.
+
+    ``offset_date`` здесь НЕ используется: в Telegram API он отдаёт сообщения
+    «не позже» указанной даты (то есть вниз по истории), что противоречит
+    обходу от курсора вперёд. Отсечение старого выполняет коллектор
+    (``message_date < cursor``), поэтому итератор идёт от начала истории.
+
+    ``filter=InputMessagesFilterDocument`` отсеивает на стороне Telegram всё,
+    кроме документов: в книжных каналах это основной объём трафика (текст,
+    фото, превью ссылок не несут книг). Курсор при этом двигается по
+    документам — ``record_message`` обновляет его на каждом обработанном
+    сообщении, а сообщения без книг на курсор не влияют.
     """
     peer = _peer(dialog)
 
     def iterate(cursor: datetime | None) -> AsyncIterable:
-        return client.iter_messages(peer, offset_date=cursor, reverse=False)
+        return client.iter_messages(
+            peer, reverse=True, filter=InputMessagesFilterDocument
+        )
 
     return iterate

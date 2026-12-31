@@ -122,13 +122,10 @@ class _FakeExchange:
 
 
 class _FakeChannel:
-    """Фейк канала: confirm_delivery и declare_exchange."""
+    """Фейк канала: declare_exchange (publisher confirms включены по умолчанию)."""
 
     def __init__(self):
         self.exchange = _FakeExchange()
-
-    async def confirm_delivery(self):
-        pass
 
     async def declare_exchange(self, name, type, durable=True, **kwargs):
         return self.exchange

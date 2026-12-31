@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from telethon.errors import FloodWaitError
-from telethon.tl.types import PeerChannel
+from telethon.tl.types import InputMessagesFilterDocument, PeerChannel
 
 from telegram_book_ingest.collector import (
     collect_dialog,
@@ -108,8 +108,8 @@ class _FakeClient:
     def __init__(self):
         self.calls: list = []
 
-    def iter_messages(self, peer, offset_date=None, reverse=None):
-        self.calls.append((peer, offset_date, reverse))
+    def iter_messages(self, peer, offset_date=None, reverse=None, filter=None):
+        self.calls.append((peer, offset_date, reverse, filter))
         return self._empty()
 
     async def _empty(self):
@@ -118,7 +118,12 @@ class _FakeClient:
 
 
 async def test_telethon_iterate_wires_iter_messages() -> None:
-    """telethon_iterate вызывает iter_messages с peer, offset_date и reverse=False."""
+    """telethon_iterate вызывает iter_messages с peer, reverse=True и фильтром документов.
+
+    offset_date не передаётся: он срезал бы сообщения «не позже» курсора (обход
+    вниз по истории), что противоречит обходу от курсора вперёд.
+    filter=InputMessagesFilterDocument отсекает не-документы на стороне Telegram.
+    """
     client = _FakeClient()
     iterate = telethon_iterate(client, FolderDialog(id=42, kind="channel"))
     cursor = BASE
@@ -126,8 +131,10 @@ async def test_telethon_iterate_wires_iter_messages() -> None:
     async for _ in iterate(cursor):
         pass
 
-    peer, offset, reverse = client.calls[0]
+    peer, offset, reverse, msg_filter = client.calls[0]
     assert isinstance(peer, PeerChannel)
     assert peer.channel_id == 42
-    assert offset == cursor
-    assert reverse is False
+    assert offset is None
+    assert reverse is True
+    # Telethon ожидает класс фильтра (внутри вызывает filter()), а не экземпляр
+    assert msg_filter is InputMessagesFilterDocument

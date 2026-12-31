@@ -54,15 +54,31 @@ async def process_message(
         return ProcessResult(books=0, published=0, skipped=True)
 
     candidates = extract_books(message, max_size_mb=max_size_mb)
+    if candidates:
+        logger.info(
+            "Сообщение %s/%s: найдено книжных вложений: %d (%s)",
+            dialog_id, message_id, len(candidates),
+            ", ".join(f"{c.filename} ({c.size_bytes} байт)" for c in candidates),
+        )
     stored_books = []
     for candidate in candidates:
+        logger.info(
+            "Сообщение %s/%s: скачивание %s", dialog_id, message_id, candidate.filename
+        )
         stored = await storage.store(download(candidate), candidate.filename)
+        logger.info(
+            "Сообщение %s/%s: %s сохранён в S3 (%s, sha256=%s…)",
+            dialog_id, message_id, candidate.filename, stored.s3_key, stored.sha256[:12],
+        )
         stored_books.append((candidate, stored))
     # Карточки книг сохраняются через REST API до локальной транзакции: при
     # недоступности сервиса карточек исключение пробрасывается и курсор не двигается
     for candidate, stored in stored_books:
         await _ensure_card(
             cards_client, stored, candidate.mime_type, candidate.caption
+        )
+        logger.info(
+            "Сообщение %s/%s: карточка %s… готова", dialog_id, message_id, stored.sha256[:12]
         )
     await db.record_message(
         session,
@@ -84,7 +100,16 @@ async def process_message(
             span.set_attribute("message.id", message_id)
             event = _event(candidate, stored, dialog_id, dialog_title, dialog_type, message_id, message.date)
             await publisher.publish(event)
+            # Помечаем запись опубликованной, иначе фоновый ретрай
+            # (_republish_pending) отправит событие повторно — дубль у потребителя.
+            await db.mark_published(
+                session, dialog_id=dialog_id, message_id=message_id, sha256=stored.sha256
+            )
         published += 1
+        logger.info(
+            "Сообщение %s/%s: событие опубликовано для %s",
+            dialog_id, message_id, candidate.filename,
+        )
     return ProcessResult(books=len(candidates), published=published, skipped=False)
 
 

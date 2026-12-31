@@ -89,6 +89,33 @@ async def test_record_message_writes_message_and_cursor(session: AsyncSession) -
     assert await db.get_cursor(session, 102) == CURSOR_AT
 
 
+async def test_mark_published_sets_status(session: AsyncSession) -> None:
+    """mark_published переводит запись из pending в published с published_at."""
+    await db.get_or_create_dialog(session, dialog_id=103, kind="channel")
+    sha = "b" * 64
+    await db.record_message(
+        session,
+        dialog_id=103,
+        message_id=1,
+        message_date=MESSAGE_DATE,
+        books=[_book(sha)],
+        cursor_at=CURSOR_AT,
+    )
+
+    record = (
+        await session.execute(
+            select(IngestedMessage).where(IngestedMessage.book_sha256 == sha)
+        )
+    ).scalar_one()
+    assert record.publish_status == "pending"
+    assert record.published_at is None
+
+    await db.mark_published(session, dialog_id=103, message_id=1, sha256=sha)
+
+    assert record.publish_status == "published"
+    assert record.published_at is not None
+
+
 async def test_record_message_is_idempotent(session: AsyncSession) -> None:
     """Повторная запись той же книги не создаёт дубликатов."""
     await db.get_or_create_dialog(session, dialog_id=103, kind="channel")

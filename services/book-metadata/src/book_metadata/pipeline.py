@@ -28,7 +28,7 @@ async def process_event(
     *,
     session,
     storage: MarkdownStorage,
-    metadata_service: str = isbn.DEFAULT_METADATA_SERVICE,
+    metadata_services: tuple[str, ...] = isbn.DEFAULT_METADATA_SERVICES,
     max_attempts: int = 5,
     sleep=time.sleep,
 ) -> BookMetadata | None:
@@ -43,26 +43,33 @@ async def process_event(
 
     isbn_code = isbn.extract_isbn(markdown)
     if isbn_code is None:
-        logger.info("Книга %s: ISBN не найден в Markdown, пропуск", event.sha256)
-        return None
-
-    # Получение метаданных — сетевая операция с повторами, выносим в поток
-    meta = await asyncio.to_thread(
-        isbn.fetch_metadata,
-        isbn_code,
-        service=metadata_service,
-        max_attempts=max_attempts,
-        sleep=sleep,
-    )
-    if not meta:
-        logger.info(
-            "Книга %s: метаданные по ISBN %s не найдены, пропуск",
+        logger.warning(
+            "Не удалось определить ISBN книги %s: в Markdown нет корректного "
+            "ISBN-13/ISBN-10, пропуск",
             event.sha256,
-            isbn_code,
         )
         return None
 
-    metadata = _build_metadata(event, isbn_code, meta, metadata_service)
+    # Получение метаданных — сетевая операция с повторами, выносим в поток.
+    # Возвращает (метаданные, имя сервиса) или None, если не найдены ни в одном.
+    result = await asyncio.to_thread(
+        isbn.fetch_metadata,
+        isbn_code,
+        services=metadata_services,
+        max_attempts=max_attempts,
+        sleep=sleep,
+    )
+    if not result:
+        logger.info(
+            "Книга %s: метаданные по ISBN %s не найдены ни в одном из сервисов %s, пропуск",
+            event.sha256,
+            isbn_code,
+            ", ".join(metadata_services),
+        )
+        return None
+
+    meta, source = result
+    metadata = _build_metadata(event, isbn_code, meta, source)
     await db.save_metadata(session, metadata)
     logger.info("Книга %s обогащена: ISBN %s", event.sha256, isbn_code)
     return metadata

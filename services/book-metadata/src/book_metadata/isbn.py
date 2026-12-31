@@ -16,9 +16,10 @@ import time
 
 import isbnlib
 
-# Сервис метаданных по умолчанию: Open Library — стабилен и не требует квот
-# (Google Books 'goob' чаще отвечает 429). Переопределяется настройкой.
-DEFAULT_METADATA_SERVICE = "openl"
+# Цепочка сервисов метаданных (fallback): пробуются по порядку. Open Library —
+# основной (стабилен, не требует квот); wiki и Google Books ('goob', часто 429) —
+# запасные для книг, отсутствующих в Open Library.
+DEFAULT_METADATA_SERVICES = ("openl", "wiki", "goob")
 
 # Кандидат ISBN-10: 10–13 символов из цифр/X/дефисов с границами, чтобы не
 # цеплять подстроки более длинных числовых последовательностей
@@ -53,15 +54,49 @@ def extract_isbn(text: str | None) -> str | None:
 def fetch_metadata(
     isbn: str,
     *,
-    service: str = DEFAULT_METADATA_SERVICE,
+    services: tuple[str, ...] = DEFAULT_METADATA_SERVICES,
     max_attempts: int = 5,
     sleep=time.sleep,
-) -> dict | None:
-    """Возвращает метаданные книги по ISBN или ``None``, если не найдены.
+) -> tuple[dict, str] | None:
+    """Возвращает ``(метаданные, имя сервиса)`` или ``None``, если не найдены.
 
-    При сетевом сбое / ограничении частоты повторяет попытку с backoff в
-    пределах ``max_attempts``; после исчерпания попыток пробрасывает ошибку.
-    Пустой ответ веб-сервиса (ISBN не найден) — ``None`` без повторов.
+    Сервисы пробуются по порядку (fallback): пустой ответ («ISBN не найден»)
+    или сетевой сбой одного сервиса — переход к следующему.
+
+    Итог после обхода всей цепочки:
+    - хотя бы один сервис вернул данные — ``(meta, service)``;
+    - хотя бы один сервис ответил «не найдено» (но данных нигде нет) — ``None``
+      (пропуск без повторов, чтобы не топить DLQ из-за 429 у запасных сервисов);
+    - все сервисы упали с сетевыми ошибками — пробрасываем последнюю ошибку,
+      чтобы верхний слой (RabbitMQ) повторил обработку.
+    """
+    last_error: Exception | None = None
+    any_responded = False
+    for service in services:
+        try:
+            meta = _fetch_from_service(
+                isbn, service, max_attempts=max_attempts, sleep=sleep
+            )
+        except Exception as exc:  # noqa: BLE001 — сбой сервиса = переход к следующему
+            last_error = exc
+            continue
+        any_responded = True
+        if meta:
+            return meta, service
+    if any_responded:
+        return None
+    if last_error is not None:
+        raise last_error
+    return None  # недостижимо: либо ответ был, либо ошибка
+
+
+def _fetch_from_service(
+    isbn: str, service: str, *, max_attempts: int, sleep
+) -> dict | None:
+    """Запрашивает один сервис с повторами при сетевых сбоях и backoff.
+
+    Пустой ответ (ISBN не найден в этом сервисе) — ``None`` без повторов;
+    сетевой сбой ретраится в пределах ``max_attempts``, затем пробрасывается.
     """
     for attempt in range(1, max_attempts + 1):
         try:
@@ -73,6 +108,5 @@ def fetch_metadata(
             continue
         if meta:
             return meta
-        # Пустой ответ без ошибки: ISBN не найден в сервисах — пропуск
-        return None
-    return None  # недостижимо: цикл либо возвращает, либо бросает
+        return None  # пустой ответ без ошибки: ISBN не найден в этом сервисе
+    return None

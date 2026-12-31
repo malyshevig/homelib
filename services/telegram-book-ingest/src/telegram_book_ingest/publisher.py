@@ -130,7 +130,9 @@ class AioPikaSender:
 
     async def _ensure_exchange(self):
         if self._exchange is None:
-            await self._channel.confirm_delivery()
+            # Publisher confirms в aio-pika 10.x включены по умолчанию
+            # (publisher_confirms=True у канала); метод confirm_delivery()
+            # из старого API удалён, exchange просто объявляем.
             self._exchange = await self._channel.declare_exchange(
                 self._exchange_name, aio_pika.ExchangeType.TOPIC, durable=True
             )

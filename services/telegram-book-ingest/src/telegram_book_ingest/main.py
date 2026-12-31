@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from telegram_book_ingest import bootstrap, db, pipeline
 from telegram_book_ingest.book_cards_client import BookCardsClient
-from telegram_book_ingest.collector import collect_dialog, telethon_iterate
+from telegram_book_ingest.collector import _peer, collect_dialog, telethon_iterate
 from telegram_book_ingest.config import Settings
 from telegram_book_ingest.folder import FolderDialog, FolderEmpty, FolderNotFound, list_folder_dialogs
 from telegram_book_ingest.health import create_health_app
@@ -121,18 +121,46 @@ async def _check_broker(connection) -> bool:
     return not getattr(connection, "is_closed", False)
 
 
+async def _resolve_title(client, dialog) -> str | None:
+    """Имя диалога из Telethon; при ошибке — None (имя не должно ронять обработку)."""
+    try:
+        entity = await client.get_entity(_peer(dialog))
+        return getattr(entity, "title", None) or getattr(entity, "first_name", None)
+    except Exception:  # noqa: BLE001 — имя диалога нужно только для логов
+        return None
+
+
+def _log_message(dialog_id: int, message) -> None:
+    """Логирует полученное сообщение: id, дата, тип медиа и начало caption."""
+    media = getattr(message, "media", None)
+    media_type = type(media).__name__ if media is not None else "нет"
+    caption = (getattr(message, "message", None) or "")[:80]
+    logger.info(
+        "Диалог %s: сообщение id=%s дата=%s медиа=%s caption=%r",
+        dialog_id, message.id, message.date, media_type, caption,
+    )
+
+
 async def _process_dialog(client, session_factory, storage, publisher, cards_client, settings, dialog, shutdown):
     """Первичная загрузка истории и live-обход одного диалога."""
+    title = await _resolve_title(client, dialog)
     async with session_factory() as session:
-        row = await db.get_or_create_dialog(session, dialog_id=dialog.id, kind=dialog.kind)
+        row = await db.get_or_create_dialog(
+            session, dialog_id=dialog.id, kind=dialog.kind, title=title
+        )
         await session.commit()
-        title, cursor = row.title, await db.get_cursor(session, dialog.id)
+        cursor = await db.get_cursor(session, dialog.id)
+    logger.info(
+        "Диалог %s (%s): старт обработки, курсор=%s",
+        dialog.id, title or dialog.kind, cursor,
+    )
     # Новый диалог (cursor=None) стартует с первого сообщения; существующий — с курсора
     start = cursor
 
     async def on_message(telethon_message):
         if shutdown.is_set():
             return
+        _log_message(dialog.id, telethon_message)
         async with session_factory() as session:
             await pipeline.process_message(
                 message=from_telethon_message(telethon_message),
@@ -245,7 +273,6 @@ async def run(settings: Settings) -> None:
         for dialog in dialogs:
             if shutdown.is_set():
                 break
-            logger.info("Диалог %s: старт обработки", dialog.id)
             await _process_dialog(
                 client, session_factory, storage, publisher, cards_client, settings, dialog, shutdown
             )

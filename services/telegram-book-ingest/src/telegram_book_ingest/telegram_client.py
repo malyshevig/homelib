@@ -4,7 +4,7 @@
 здесь только конструирование клиента по настройкам сервиса.
 """
 
-from telethon import TelegramClient
+from telethon import TelegramClient, types
 from telethon.sessions import StringSession
 
 from telegram_book_ingest.config import Settings
@@ -27,23 +27,31 @@ def create_client(settings: Settings) -> TelegramClient:
 def from_telethon_message(message) -> MessageLike:
     """Преобразует сообщение Telethon в представление для фильтра книг.
 
-    Caption берётся из текстового поля сообщения, вложение — из ``message.file``
-    (имя и размер приходят из метаданных Telegram до скачивания). Сообщение без
-    файла (текст, изображение) даёт пустой список вложений.
+    Caption берётся из текстового поля сообщения, вложение — из собственного
+    документа сообщения (имя и размер приходят из метаданных Telegram до
+    скачивания). Сообщение без файла (текст, изображение, превью веб-страницы)
+    даёт пустой список вложений.
+
+    Вложение берётся только из ``MessageMediaDocument``: у превью веб-страницы
+    (``MessageMediaWebPage``) ``message.document``/``message.file`` могут
+    вернуть документ превью, но скачать его через ``iter_download(message)``
+    нельзя — конвейер упал бы с TypeError.
     """
     attachments: list[Attachment] = []
-    file = getattr(message, "file", None)
-    if file is not None:
-        name = getattr(file, "name", None)
-        size = getattr(file, "size", None)
-        if name and size is not None:
-            attachments.append(
-                Attachment(
-                    filename=name,
-                    size_bytes=int(size),
-                    mime_type=getattr(file, "mime_type", None),
+    media = getattr(message, "media", None)
+    if isinstance(media, types.MessageMediaDocument):
+        file = getattr(message, "file", None)
+        if file is not None:
+            name = getattr(file, "name", None)
+            size = getattr(file, "size", None)
+            if name and size is not None:
+                attachments.append(
+                    Attachment(
+                        filename=name,
+                        size_bytes=int(size),
+                        mime_type=getattr(file, "mime_type", None),
+                    )
                 )
-            )
     return MessageLike(
         caption=getattr(message, "message", None),
         date=getattr(message, "date"),

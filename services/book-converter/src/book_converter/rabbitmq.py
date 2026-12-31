@@ -112,12 +112,16 @@ async def process_with_retry(message, handler, max_attempts: int, sleep=asyncio.
             await handler(message.body)
             await message.ack()
             return "processed"
-        except Exception as exc:  # noqa: BLE001 — любой сбой = повод для повтора
-            logger.warning(
-                "Попытка %s/%s обработки не удалась: %s", attempt, max_attempts, exc
+        except Exception:  # noqa: BLE001 — любой сбой = повод для повтора
+            logger.exception(
+                "Попытка %s/%s обработки не удалась", attempt, max_attempts
             )
             if attempt < max_attempts:
                 await sleep(backoff(attempt))
+    logger.error(
+        "Сообщение отклонено в DLQ после %s попыток, routing_key=%s",
+        max_attempts, getattr(message, "routing_key", "?"),
+    )
     await message.reject(requeue=False)
     return "dlq"
 
@@ -132,11 +136,26 @@ async def start_consuming(
     async def on_message(message):
         # Продолжаем трассу книги: извлекаем контекст из заголовков сообщения и
         # создаём консьюмерский спан в его рамках (единый trace_id во всём конвейере).
-        ctx = extract_context(message.headers)
-        with get_tracer().start_as_current_span(
-            CONSUMER_SPAN_NAME, context=ctx, kind=SpanKind.CONSUMER
-        ):
-            await process_with_retry(message, handler, max_attempts)
+        logger.info(
+            "on_message: получено сообщение, routing_key=%s, delivery_tag=%s",
+            getattr(message, "routing_key", "?"), getattr(message, "delivery_tag", "?"),
+        )
+        try:
+            ctx = extract_context(message.headers)
+            with get_tracer().start_as_current_span(
+                CONSUMER_SPAN_NAME, context=ctx, kind=SpanKind.CONSUMER
+            ):
+                result = await process_with_retry(message, handler, max_attempts)
+            logger.info(
+                "on_message: обработка завершена, result=%s, routing_key=%s",
+                result, getattr(message, "routing_key", "?"),
+            )
+        except BaseException:  # noqa: BLE001 — диагностика: ловим всё, включая CancelledError
+            logger.exception(
+                "on_message: необработанное исключение, routing_key=%s",
+                getattr(message, "routing_key", "?"),
+            )
+            raise
 
     await queue.consume(on_message)
     return queue

@@ -66,38 +66,53 @@ def test_extract_isbn_empty_and_none() -> None:
     assert extract_isbn(None) is None
 
 
-# --- fetch_metadata (задача 2.2) ------------------------------------------
+# --- fetch_metadata (цепочка сервисов с fallback) ---------------------------
 
 
 def test_fetch_metadata_success(monkeypatch) -> None:
-    """Успех: isbnlib.meta возвращает данные, сервис проброшен."""
+    """Успех: сервис вернул данные — возвращается пара (метаданные, имя сервиса)."""
     calls = []
 
     def fake_meta(isbn, service="default"):
-        calls.append((isbn, service))
+        calls.append(service)
         return {"Title": "Book", "Authors": ["Author"]}
 
     monkeypatch.setattr(isbn_module.isbnlib, "meta", fake_meta)
-    meta = fetch_metadata("9780306406157", service="openl")
-    assert meta == {"Title": "Book", "Authors": ["Author"]}
-    assert calls == [("9780306406157", "openl")]
+    result = fetch_metadata("9780306406157", services=("openl",))
+    assert result == ({"Title": "Book", "Authors": ["Author"]}, "openl")
+    assert calls == ["openl"]
 
 
-def test_fetch_metadata_empty_response_no_retry(monkeypatch) -> None:
-    """Пустой ответ (ISBN не найден) — None, без повторов."""
-    calls = []
+def test_fetch_metadata_falls_back_to_next_service(monkeypatch) -> None:
+    """openl вернул пусто — переход к wiki; wiki дал данные."""
 
     def fake_meta(isbn, service="default"):
-        calls.append(1)
+        if service == "openl":
+            return {}
+        if service == "wiki":
+            return {"Title": "From wiki"}
         return {}
 
     monkeypatch.setattr(isbn_module.isbnlib, "meta", fake_meta)
-    assert fetch_metadata("9780306406157") is None
-    assert len(calls) == 1
+    result = fetch_metadata("9780306406157", services=("openl", "wiki", "goob"))
+    assert result == ({"Title": "From wiki"}, "wiki")
+
+
+def test_fetch_metadata_all_not_found_returns_none(monkeypatch) -> None:
+    """Все сервисы ответили «не найдено» — None, без повторов."""
+    calls = []
+
+    def fake_meta(isbn, service="default"):
+        calls.append(service)
+        return {}
+
+    monkeypatch.setattr(isbn_module.isbnlib, "meta", fake_meta)
+    assert fetch_metadata("9780306406157", services=("openl", "wiki")) is None
+    assert calls == ["openl", "wiki"]
 
 
 def test_fetch_metadata_retries_then_succeeds(monkeypatch) -> None:
-    """После сетевых сбоев успех на повторе; паузы только между попытками."""
+    """Сетевой сбой ретраится внутри сервиса; успех на третьей попытке."""
     calls = []
     sleeps = []
 
@@ -108,21 +123,49 @@ def test_fetch_metadata_retries_then_succeeds(monkeypatch) -> None:
         return {"Title": "Book"}
 
     monkeypatch.setattr(isbn_module.isbnlib, "meta", fake_meta)
-    meta = fetch_metadata("9780306406157", max_attempts=5, sleep=sleeps.append)
-    assert meta == {"Title": "Book"}
+    result = fetch_metadata(
+        "9780306406157", services=("openl",), max_attempts=5, sleep=sleeps.append
+    )
+    assert result == ({"Title": "Book"}, "openl")
     assert len(calls) == 3
     assert len(sleeps) == 2
 
 
-def test_fetch_metadata_exhausts_and_raises(monkeypatch) -> None:
-    """После исчерпания попыток ошибка пробрасывается (для DLQ)."""
+def test_fetch_metadata_all_services_error_raises(monkeypatch) -> None:
+    """Все сервисы упали сетевыми ошибками — пробрасываем ошибку (для DLQ)."""
     calls = []
 
     def fake_meta(isbn, service="default"):
-        calls.append(1)
+        calls.append(service)
         raise ConnectionError("постоянный сбой")
 
     monkeypatch.setattr(isbn_module.isbnlib, "meta", fake_meta)
     with pytest.raises(ConnectionError):
-        fetch_metadata("9780306406157", max_attempts=3, sleep=lambda d: None)
-    assert len(calls) == 3
+        fetch_metadata(
+            "9780306406157",
+            services=("openl", "wiki"),
+            max_attempts=2,
+            sleep=lambda d: None,
+        )
+    # 2 сервиса × 2 попытки = 4 вызова
+    assert len(calls) == 4
+
+
+def test_fetch_metadata_not_found_despite_other_errors_returns_none(monkeypatch) -> None:
+    """openl ответил «не найдено», wiki/goob упали — None (не топить DLQ из-за 429)."""
+
+    def fake_meta(isbn, service="default"):
+        if service == "openl":
+            return {}
+        raise ConnectionError("сбой сервиса")
+
+    monkeypatch.setattr(isbn_module.isbnlib, "meta", fake_meta)
+    assert (
+        fetch_metadata(
+            "9780306406157",
+            services=("openl", "wiki", "goob"),
+            max_attempts=1,
+            sleep=lambda d: None,
+        )
+        is None
+    )

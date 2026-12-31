@@ -112,6 +112,32 @@ async def record_message(
     await session.flush()
 
 
+async def mark_published(
+    session: AsyncSession,
+    *,
+    dialog_id: int,
+    message_id: int,
+    sha256: str,
+) -> None:
+    """Помечает запись ``published`` после успешной публикации события.
+
+    Без этой метки запись остаётся в статусе ``pending``, и фоновая задача
+    ретрая (:func:`main._republish_pending`) публикует событие повторно —
+    потребители получают дубли каждой книги.
+    """
+    result = await session.execute(
+        select(IngestedMessage).where(
+            IngestedMessage.dialog_id == dialog_id,
+            IngestedMessage.message_id == message_id,
+            IngestedMessage.book_sha256 == sha256,
+        )
+    )
+    record = result.scalar_one_or_none()
+    if record is not None:
+        record.publish_status = "published"
+        record.published_at = _utcnow()
+
+
 async def _message_exists(
     session: AsyncSession, dialog_id: int, message_id: int, sha256: str
 ) -> bool:
