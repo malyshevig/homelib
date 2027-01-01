@@ -62,9 +62,13 @@ services:
       HEALTH_PORT: "8082"
       TRACING_ENDPOINT: ${TRACING_ENDPOINT:-http://host.docker.internal:4318/v1/traces}
       TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      # Surya inference-сервер (OCR через GPU): URL запущенного vLLM/Surya-сервера
+      # (OpenAI-совместимый API). Пусто — marker использует встроенный OCR (Indra).
+      SURYA_INFERENCE_URL: ${SURYA_INFERENCE_URL:-}
     command: python -m book_converter
-    ports:
-      - "8082:8082"
+    # Порт health намеренно не проброшен на хост: сервис масштабируется
+    # (--scale book-converter=N), а фиксированный порт хоста блокировал бы
+    # запуск нескольких инстансов. Healthcheck работает внутри контейнера.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
