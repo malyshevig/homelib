@@ -16,7 +16,9 @@ class MetaReadyEvent:
     """Событие обогащения книги библиографическими данными."""
 
     sha256: str
-    isbn: str
+    # ISBN может отсутствовать (null) — книги без библиографии (карточки из
+    # Telegram) индексируются наравне с остальными
+    isbn: str | None
     markdown_s3_key: str | None
     title: str | None
     authors: list | None
@@ -29,7 +31,7 @@ class MetaReadyEvent:
         data: dict[str, Any] = json.loads(body)
         return cls(
             sha256=data["sha256"],
-            isbn=data["isbn"],
+            isbn=data.get("isbn"),
             markdown_s3_key=data.get("markdown_s3_key"),
             title=data.get("title"),
             authors=data.get("authors"),

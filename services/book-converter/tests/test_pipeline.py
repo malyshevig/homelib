@@ -114,3 +114,24 @@ async def test_convert_event_raises_on_conversion_error() -> None:
         )
 
     assert publisher.published == []
+
+
+async def test_convert_event_passes_caption_and_filename() -> None:
+    """caption/filename входного book.ingested пробрасываются в book.converted."""
+    storage, publisher = FakeStorage(), FakePublisher()
+    event = BookIngestedEvent(
+        sha256=SHA,
+        s3_key="books/x.epub",
+        mime_type="application/epub+zip",
+        filename="book.epub",
+        caption="Название книги",
+    )
+
+    status = await convert_event(
+        event, storage, publisher, converter_for=lambda fmt: FakeConverter()
+    )
+
+    assert status == "converted"
+    published = publisher.published[0]
+    assert published.caption == "Название книги"
+    assert published.filename == "book.epub"

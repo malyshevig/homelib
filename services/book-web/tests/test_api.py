@@ -287,10 +287,15 @@ def test_without_metadata_cards_unavailable_returns_502() -> None:
 
 
 def test_reprocess_publishes_converted_when_markdown_exists() -> None:
-    """Markdown есть — публикуется book.converted (повтор обогащения)."""
+    """Markdown есть — публикуется book.converted (повтор обогащения) с caption."""
     sha = "a" * 64
     cards = FakeCardsClient(
-        card={"sha256": sha, "s3_key": f"books/{sha}.pdf", "mime_type": "application/pdf"}
+        card={
+            "sha256": sha,
+            "s3_key": f"books/{sha}.pdf",
+            "mime_type": "application/pdf",
+            "description": "Название книги",
+        }
     )
     publisher = FakePublisher()
     client = _client(
@@ -306,14 +311,20 @@ def test_reprocess_publishes_converted_when_markdown_exists() -> None:
     assert len(publisher.converted) == 1
     assert publisher.converted[0]["sha256"] == sha
     assert publisher.converted[0]["markdown_s3_key"] == f"markdown/{sha}.md"
+    assert publisher.converted[0]["caption"] == "Название книги"
     assert publisher.ingested == []
 
 
 def test_reprocess_publishes_ingested_when_no_markdown() -> None:
-    """Markdown нет — публикуется book.ingested (повторная конвертация)."""
+    """Markdown нет — публикуется book.ingested (повторная конвертация) с caption."""
     sha = "a" * 64
     cards = FakeCardsClient(
-        card={"sha256": sha, "s3_key": f"books/{sha}.pdf", "mime_type": "application/pdf"}
+        card={
+            "sha256": sha,
+            "s3_key": f"books/{sha}.pdf",
+            "mime_type": "application/pdf",
+            "description": "Название книги",
+        }
     )
     publisher = FakePublisher()
     client = _client(
@@ -328,6 +339,7 @@ def test_reprocess_publishes_ingested_when_no_markdown() -> None:
     assert response.json()["has_markdown"] is False
     assert len(publisher.ingested) == 1
     assert publisher.ingested[0]["sha256"] == sha
+    assert publisher.ingested[0]["caption"] == "Название книги"
     assert publisher.converted == []
 
 

@@ -16,6 +16,7 @@ import uvicorn
 from sqlalchemy import inspect, text
 
 from book_metadata import db, pipeline
+from book_metadata.cards_client import BookCardsClient
 from book_metadata.config import Settings
 from book_metadata.events import BookMetaReadyEvent, ConvertedBookEvent
 from book_metadata.health import create_health_app
@@ -115,7 +116,14 @@ def _to_meta_ready_event(metadata: BookMetadata) -> BookMetaReadyEvent:
 
 
 async def handle_converted_event(
-    body: bytes, *, sessionmaker, storage, publisher, max_attempts: int
+    body: bytes,
+    *,
+    sessionmaker,
+    storage,
+    publisher,
+    cards_client=None,
+    metadata_services=None,
+    max_attempts: int,
 ):
     """Обрабатывает событие book.converted: обогащение, commit, публикация.
 
@@ -126,7 +134,12 @@ async def handle_converted_event(
     event = ConvertedBookEvent.from_json(body)
     async with sessionmaker() as session:
         metadata = await pipeline.process_event(
-            event, session=session, storage=storage, max_attempts=max_attempts
+            event,
+            session=session,
+            storage=storage,
+            cards_client=cards_client,
+            metadata_services=metadata_services,
+            max_attempts=max_attempts,
         )
         await session.commit()
     if metadata is not None:
@@ -143,6 +156,7 @@ async def run(settings: Settings) -> None:
     sessionmaker = db.create_sessionmaker(engine)
     storage = MarkdownStorage(s3_client, settings.s3_bucket)
     publisher = MetaReadyPublisher(channel, settings.rabbitmq_exchange)
+    cards_client = BookCardsClient(settings.book_cards_url)
 
     async def handler(body: bytes) -> None:
         await handle_converted_event(
@@ -150,6 +164,8 @@ async def run(settings: Settings) -> None:
             sessionmaker=sessionmaker,
             storage=storage,
             publisher=publisher,
+            cards_client=cards_client,
+            metadata_services=settings.metadata_services_tuple,
             max_attempts=settings.max_attempts,
         )
 
@@ -179,6 +195,7 @@ async def run(settings: Settings) -> None:
         await channel.close()
         await connection.close()
         await engine.dispose()
+        await cards_client.aclose()
     logger.info("Сервис завершён")
 
 

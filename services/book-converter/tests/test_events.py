@@ -68,3 +68,35 @@ def test_converted_event_now_sets_utc_time() -> None:
 
     assert event.converted_at.tzinfo is not None
     assert event.format == "pdf"
+
+
+def test_parse_ingested_event_caption() -> None:
+    """caption из входного события извлекается; при отсутствии поля — None."""
+    assert BookIngestedEvent.from_json(INGESTED_JSON).caption == "название"
+
+    no_caption = json.dumps({"sha256": SHA, "s3_key": "books/x.pdf"})
+    assert BookIngestedEvent.from_json(no_caption).caption is None
+
+
+def test_converted_event_serializes_caption_and_filename() -> None:
+    """Выходное событие содержит caption/filename; по умолчанию оба — None."""
+    event = BookConvertedEvent.now(
+        sha256=SHA,
+        s3_key="books/x.pdf",
+        markdown_s3_key=f"markdown/{SHA}.md",
+        format="pdf",
+        caption="Название книги",
+        filename="book.pdf",
+    )
+    data = json.loads(event.to_json())
+    assert data["caption"] == "Название книги"
+    assert data["filename"] == "book.pdf"
+
+    # Обратная совместимость: без явной передачи caption/filename — None
+    default_data = json.loads(
+        BookConvertedEvent.now(
+            sha256=SHA, s3_key="k", markdown_s3_key="m", format="pdf"
+        ).to_json()
+    )
+    assert default_data["caption"] is None
+    assert default_data["filename"] is None

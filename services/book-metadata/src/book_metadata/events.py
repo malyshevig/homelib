@@ -20,6 +20,10 @@ class ConvertedBookEvent:
 
     sha256: str
     markdown_s3_key: str
+    # Проброс из book.ingested через book.converted: название для карточки без
+    # библиографии. Опциональны (по умолчанию None) — обратная совместимость.
+    caption: str | None = None
+    filename: str | None = None
 
     @classmethod
     def from_json(cls, body: bytes | str) -> "ConvertedBookEvent":
@@ -28,6 +32,8 @@ class ConvertedBookEvent:
         return cls(
             sha256=data["sha256"],
             markdown_s3_key=data["markdown_s3_key"],
+            caption=data.get("caption"),
+            filename=data.get("filename"),
         )
 
 
@@ -36,7 +42,8 @@ class BookMetaReadyEvent:
     """Событие успешного обогащения книги библиографическими данными."""
 
     sha256: str
-    isbn: str
+    # ISBN может отсутствовать (null) — для карточки без библиографии
+    isbn: str | None
     markdown_s3_key: str | None
     title: str | None
     authors: list | None

@@ -24,8 +24,9 @@ class BookMetadata(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     # Идентификатор книги и ключ идемпотентности
     sha256: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    # Нормализованный ISBN-13
-    isbn: Mapped[str] = mapped_column(Text, nullable=False)
+    # Нормализованный ISBN-13; NULL — для карточки без библиографии, если ISBN
+    # не удалось извлечь из Markdown (см. изменение book-metadata-fallback-card)
+    isbn: Mapped[str | None] = mapped_column(Text)
     # Исходный Markdown-файл книги в S3
     markdown_key: Mapped[str | None] = mapped_column(Text)
     # Метаданные из веб-сервисов (Google Books / Open Library)

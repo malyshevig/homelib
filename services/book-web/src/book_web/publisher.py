@@ -40,7 +40,13 @@ class BookEventPublisher:
         return self._exchange
 
     async def publish_converted(
-        self, *, sha256: str, s3_key: str, markdown_s3_key: str, fmt: str
+        self,
+        *,
+        sha256: str,
+        s3_key: str,
+        markdown_s3_key: str,
+        fmt: str,
+        caption: str | None = None,
     ) -> None:
         """Публикует ``book.converted`` — повторное обогащение метаданными."""
         body = json.dumps(
@@ -51,13 +57,21 @@ class BookEventPublisher:
                 "markdown_s3_key": markdown_s3_key,
                 "format": fmt,
                 "converted_at": datetime.now(timezone.utc).isoformat(),
+                # Название из данных Telegram для карточки без библиографии
+                "caption": caption,
             },
             ensure_ascii=False,
         )
         await self._publish(CONVERTED_ROUTING_KEY, body, sha256)
 
     async def publish_ingested(
-        self, *, sha256: str, s3_key: str, mime_type: str | None, filename: str | None
+        self,
+        *,
+        sha256: str,
+        s3_key: str,
+        mime_type: str | None,
+        filename: str | None,
+        caption: str | None = None,
     ) -> None:
         """Публикует ``book.ingested`` — повторная конвертация с обогащением."""
         body = json.dumps(
@@ -67,6 +81,8 @@ class BookEventPublisher:
                 "s3_key": s3_key,
                 "mime_type": mime_type,
                 "filename": filename,
+                # Название из данных Telegram для карточки без библиографии
+                "caption": caption,
             },
             ensure_ascii=False,
         )

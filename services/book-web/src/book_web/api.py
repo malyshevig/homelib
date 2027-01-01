@@ -130,6 +130,9 @@ def create_app(
 
         s3_key = card.get("s3_key")
         mime_type = card.get("mime_type")
+        # Название из данных Telegram (описание карточки = caption сообщения) —
+        # для создания карточки без библиографии у потребителя
+        caption = card.get("description")
         # markdown_exists не бросает (ошибку S3 трактует как «markdown нет»)
         has_markdown = await markdown_storage.markdown_exists(sha256)
 
@@ -140,6 +143,7 @@ def create_app(
                     s3_key=s3_key,
                     markdown_s3_key=f"markdown/{sha256}.md",
                     fmt=_detect_format(s3_key, mime_type),
+                    caption=caption,
                 )
             else:
                 await publisher.publish_ingested(
@@ -147,6 +151,7 @@ def create_app(
                     s3_key=s3_key,
                     mime_type=mime_type,
                     filename=_filename_from_key(s3_key),
+                    caption=caption,
                 )
         except Exception as exc:  # noqa: BLE001 — сбой RabbitMQ = 503
             raise HTTPException(status_code=503, detail=f"RabbitMQ недоступен: {exc}") from exc

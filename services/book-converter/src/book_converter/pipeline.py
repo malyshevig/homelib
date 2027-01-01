@@ -47,6 +47,9 @@ async def convert_event(
             s3_key=event.s3_key,
             markdown_s3_key=markdown_key,
             format=fmt,
+            # Проброс названия из данных Telegram для карточки без библиографии
+            caption=event.caption,
+            filename=event.filename,
         )
     )
     logger.info("Книга %s сконвертирована: %s", event.sha256, markdown_key)

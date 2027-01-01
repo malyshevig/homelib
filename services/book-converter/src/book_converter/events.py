@@ -23,6 +23,10 @@ class BookIngestedEvent:
     s3_key: str
     mime_type: str | None
     filename: str | None
+    # Текст сообщения Telegram; пробрасывается в book.converted для карточки
+    # без библиографии (название книги). Опционален (по умолчанию None) —
+    # обратная совместимость с прямыми конструкторами.
+    caption: str | None = None
 
     @classmethod
     def from_json(cls, body: bytes | str) -> "BookIngestedEvent":
@@ -33,6 +37,7 @@ class BookIngestedEvent:
             s3_key=data["s3_key"],
             mime_type=data.get("mime_type"),
             filename=data.get("filename"),
+            caption=data.get("caption"),
         )
 
 
@@ -45,9 +50,22 @@ class BookConvertedEvent:
     markdown_s3_key: str
     format: str
     converted_at: datetime
+    # Проброс из входного book.ingested: название книги для карточки без
+    # библиографии. Опциональны (по умолчанию None) — обратная совместимость.
+    caption: str | None = None
+    filename: str | None = None
 
     @classmethod
-    def now(cls, *, sha256: str, s3_key: str, markdown_s3_key: str, format: str):
+    def now(
+        cls,
+        *,
+        sha256: str,
+        s3_key: str,
+        markdown_s3_key: str,
+        format: str,
+        caption: str | None = None,
+        filename: str | None = None,
+    ):
         """Создаёт событие с текущим временем конвертации (UTC)."""
         return cls(
             sha256=sha256,
@@ -55,6 +73,8 @@ class BookConvertedEvent:
             markdown_s3_key=markdown_s3_key,
             format=format,
             converted_at=datetime.now(timezone.utc),
+            caption=caption,
+            filename=filename,
         )
 
     def to_json(self) -> str:
@@ -67,6 +87,8 @@ class BookConvertedEvent:
                 "markdown_s3_key": self.markdown_s3_key,
                 "format": self.format,
                 "converted_at": self.converted_at.isoformat(),
+                "caption": self.caption,
+                "filename": self.filename,
             },
             ensure_ascii=False,
         )

@@ -73,3 +73,39 @@ def test_meta_ready_event_publisher_year_optional() -> None:
     payload = json.loads(event.to_json())
     assert payload["publisher"] is None
     assert payload["year"] is None
+
+
+def test_from_json_parses_caption_and_filename() -> None:
+    """caption/filename извлекаются из book.converted; при отсутствии — None."""
+    body = json.dumps(
+        {
+            "sha256": "a" * 64,
+            "markdown_s3_key": "markdown/x.md",
+            "caption": "Название",
+            "filename": "book.pdf",
+        }
+    )
+    event = ConvertedBookEvent.from_json(body)
+    assert event.caption == "Название"
+    assert event.filename == "book.pdf"
+
+    minimal = json.dumps({"sha256": "a" * 64, "markdown_s3_key": "markdown/x.md"})
+    parsed = ConvertedBookEvent.from_json(minimal)
+    assert parsed.caption is None
+    assert parsed.filename is None
+
+
+def test_meta_ready_event_allows_null_isbn() -> None:
+    """Карточка без библиографии: book.meta_ready с isbn=null сериализуется."""
+    event = BookMetaReadyEvent(
+        sha256="a" * 64,
+        isbn=None,
+        markdown_s3_key="markdown/x.md",
+        title="Книга без ISBN",
+        authors=None,
+        source="telegram",
+        enriched_at=datetime(2026, 12, 31, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    payload = json.loads(event.to_json())
+    assert payload["isbn"] is None
+    assert payload["source"] == "telegram"

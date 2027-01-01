@@ -48,9 +48,25 @@ def test_from_json_optional_fields_default_none() -> None:
     assert event.year is None
 
 
-@pytest.mark.parametrize("missing", ["sha256", "isbn"])
+@pytest.mark.parametrize("missing", ["sha256"])
 def test_from_json_requires_fields(missing: str) -> None:
-    """Отсутствие обязательного поля — ошибка разбора."""
+    """Отсутствие обязательного поля (sha256) — ошибка разбора."""
     data = {key: value for key, value in _EVENT.items() if key != missing}
     with pytest.raises(KeyError):
         MetaReadyEvent.from_json(json.dumps(data))
+
+
+def test_from_json_allows_null_isbn() -> None:
+    """Карточка без библиографии: isbn=null разбирается в None (не падает)."""
+    data = {**_EVENT, "isbn": None}
+    event = MetaReadyEvent.from_json(json.dumps(data))
+    assert event.isbn is None
+    assert event.sha256 == "a" * 64
+    assert event.title == "Book"
+
+
+def test_from_json_allows_missing_isbn() -> None:
+    """Поле isbn отсутствует — разбирается в None (обратная совместимость)."""
+    data = {key: value for key, value in _EVENT.items() if key != "isbn"}
+    event = MetaReadyEvent.from_json(json.dumps(data))
+    assert event.isbn is None

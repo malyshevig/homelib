@@ -28,6 +28,7 @@ def _settings() -> Settings:
         s3_access_key="key",
         s3_secret_key="secret",
         database_url="postgresql+asyncpg://user:pass@db:5432/meta",
+        book_cards_url="http://book-cards:8081",
         _env_file=None,
     )
 
@@ -260,7 +261,7 @@ async def test_handle_converted_event_publishes_on_success(monkeypatch) -> None:
     """При успехе: book.meta_ready опубликован, метаданные возвращены."""
     metadata = _metadata()
 
-    async def fake_process_event(event, *, session, storage, max_attempts):
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
         return metadata
 
     monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)
@@ -282,10 +283,46 @@ async def test_handle_converted_event_publishes_on_success(monkeypatch) -> None:
     assert publisher.published[0].year == "2020"
 
 
+async def test_handle_converted_event_publishes_placeholder_with_null_isbn(
+    monkeypatch,
+) -> None:
+    """Карточка без библиографии: book.meta_ready публикуется с isbn=null."""
+    now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+    placeholder = BookMetadata(
+        sha256="a" * 64,
+        isbn=None,
+        markdown_key="markdown/x.md",
+        title="Книга без ISBN",
+        source="telegram",
+        fetched_at=now,
+        created_at=now,
+    )
+
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
+        return placeholder
+
+    monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)
+    publisher = _FakePublisher()
+
+    result = await main_module.handle_converted_event(
+        _BODY,
+        sessionmaker=_FakeSessionmaker(),
+        storage=None,
+        publisher=publisher,
+        max_attempts=3,
+    )
+
+    assert result is placeholder
+    assert len(publisher.published) == 1
+    assert publisher.published[0].isbn is None
+    assert publisher.published[0].source == "telegram"
+    assert json.loads(publisher.published[0].to_json())["isbn"] is None
+
+
 async def test_handle_converted_event_no_publish_on_skip(monkeypatch) -> None:
     """При пропуске (None): событие не публикуется."""
 
-    async def fake_process_event(event, *, session, storage, max_attempts):
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
         return None
 
     monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)

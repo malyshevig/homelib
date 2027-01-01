@@ -26,6 +26,21 @@ class Settings(BaseSettings):
     # Внешняя база данных сервиса (PostgreSQL)
     database_url: str
 
+    # Сервис карточек книг (fallback-название для карточки без библиографии:
+    # description карточки = caption сообщения Telegram)
+    book_cards_url: str
+
+    # Цепочка сервисов метаданных (fallback), через запятую, пробуются по порядку.
+    # Переопределяется METADATA_SERVICES; в окружениях, где wiki/Google Books
+    # недоступны (таймауты/429), достаточно "openl" — обработка без долгих
+    # повторов мёртвых сервисов.
+    metadata_services: str = "openl,wiki,goob"
+
+    @property
+    def metadata_services_tuple(self) -> tuple[str, ...]:
+        """Цепочка сервисов метаданных кортежем (разбор строки через запятую)."""
+        return tuple(s.strip() for s in self.metadata_services.split(",") if s.strip())
+
     # Поведение сервиса
     log_level: str = "INFO"
     health_port: int = 8083
