@@ -16,7 +16,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Маппинг индекса каталога: text — полнотекстовый поиск, keyword — точный
+# Маппинг индекса каталога: text — полнотекстовый поиск, keyword — точный.
+# filename анализируется отдельным анализатором: стандартный не разбивает имя
+# файла по подчёркиваниям/точкам, и поиск по части имени («MQL5») не работал.
 INDEX_MAPPINGS = {
     "properties": {
         "sha256": {"type": "keyword"},
@@ -26,9 +28,27 @@ INDEX_MAPPINGS = {
         "publisher": {"type": "text"},
         "year": {"type": "keyword"},
         "markdown_s3_key": {"type": "keyword"},
+        "filename": {"type": "text", "analyzer": "filename_analyzer"},
+        "description": {"type": "text"},
     }
 }
-INDEX_SETTINGS = {"number_of_shards": 1, "number_of_replicas": 0}
+INDEX_SETTINGS = {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+        "tokenizer": {
+            # Разбивает имя файла по подчёркиваниям, точкам и пробелам
+            "filename_tokenizer": {"type": "pattern", "pattern": "[_.\\s]+"}
+        },
+        "analyzer": {
+            "filename_analyzer": {
+                "type": "custom",
+                "tokenizer": "filename_tokenizer",
+                "filter": ["lowercase"],
+            }
+        },
+    },
+}
 
 
 class OpenSearchStore:

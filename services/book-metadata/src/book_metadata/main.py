@@ -100,8 +100,14 @@ def install_signal_handler(shutdown: asyncio.Event) -> None:
         loop.add_signal_handler(sig, shutdown.set)
 
 
-def _to_meta_ready_event(metadata: BookMetadata) -> BookMetaReadyEvent:
-    """Собирает событие book.meta_ready из записи метаданных."""
+def _to_meta_ready_event(
+    metadata: BookMetadata, event: ConvertedBookEvent
+) -> BookMetaReadyEvent:
+    """Собирает событие book.meta_ready из записи метаданных и исходного события.
+
+    ``filename`` и ``description`` (caption сообщения Telegram) берутся из
+    события — в записи метаданных их нет, но они нужны для каталожного поиска.
+    """
     return BookMetaReadyEvent(
         sha256=metadata.sha256,
         isbn=metadata.isbn,
@@ -112,6 +118,8 @@ def _to_meta_ready_event(metadata: BookMetadata) -> BookMetaReadyEvent:
         year=metadata.year,
         source=metadata.source,
         enriched_at=metadata.fetched_at,
+        filename=event.filename,
+        description=event.caption,
     )
 
 
@@ -143,7 +151,7 @@ async def handle_converted_event(
         )
         await session.commit()
     if metadata is not None:
-        await publisher.publish_meta_ready(_to_meta_ready_event(metadata))
+        await publisher.publish_meta_ready(_to_meta_ready_event(metadata, event))
     return metadata
 
 

@@ -11,11 +11,21 @@ async function _getJson(url) {
   return response.json();
 }
 
-// Поиск/список книг: q — строка поиска (по всем полям), limit/offset — пагинация.
-export function searchBooks({ q = "", limit = 20, offset = 0 } = {}) {
+// Поиск/список книг: q — строка полнотекстового поиска (совместимость),
+// fields — {поле: значение} для поиска по отдельным полям (логическое И),
+// limit/offset — пагинация.
+export function searchBooks({ q = "", fields = {}, limit = 20, offset = 0 } = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (q) params.set("q", q);
+  for (const [key, value] of Object.entries(fields)) {
+    if (value) params.set(key, value);
+  }
   return _getJson(`/api/books?${params.toString()}`);
+}
+
+// URL скачивания оригинала книги (используется в <a download>).
+export function downloadBookUrl(sha256) {
+  return `/api/books/${sha256}/download`;
 }
 
 // Список авторов с префикс-фильтром по первым символам имени.
@@ -37,6 +47,13 @@ export function listPublishers(prefix = "") {
 // Карточка книги по SHA-256.
 export function getBook(sha256) {
   return _getJson(`/api/books/${sha256}`);
+}
+
+// Семантический поиск по смыслу (book-search + Qdrant): запрос на естественном
+// языке, результат — найденные фрагменты Markdown со ссылкой на книгу.
+export function semanticSearch(query, topK = 10) {
+  const params = new URLSearchParams({ q: query, top_k: String(topK) });
+  return _getJson(`/api/semantic-search?${params.toString()}`);
 }
 
 // URL первой страницы книги (изображение; для не-PDF — заглушка).

@@ -1,0 +1,222 @@
+/* editorial-минимализм / швейцарская сетка.
+   Гротеск, строгая типографическая иерархия, чёрно-белая палитра с красным
+   акцентом, много воздуха, тонкие линейки. Сетка — CSS Grid. */
+
+:root {
+  --ink: #111111;
+  --paper: #ffffff;
+  --muted: #6b6b6b;
+  --line: #111111;
+  --accent: #e2001a; /* красный акцент */
+  --gap: 24px;
+  --maxw: 1200px;
+  --sans: "Helvetica Neue", Helvetica, Arial, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; }
+
+/* --- Навигация ---------------------------------------------------------- */
+.nav {
+  display: flex;
+  gap: 32px;
+  align-items: baseline;
+  padding: 20px var(--gap);
+  border-bottom: 2px solid var(--line);
+  max-width: var(--maxw);
+  margin: 0 auto;
+}
+.nav .brand {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  font-size: 15px;
+  margin-right: auto;
+}
+.nav a {
+  text-decoration: none;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding-bottom: 2px;
+  border-bottom: 2px solid transparent;
+}
+.nav a.active {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+
+/* --- Контейнер ---------------------------------------------------------- */
+.main {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: var(--gap);
+}
+.page-title {
+  font-size: 32px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0 0 4px;
+}
+.page-sub {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 0 0 var(--gap);
+}
+
+/* --- Панель поиска по полям -------------------------------------------- */
+.search-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  padding: var(--gap) 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--gap);
+}
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.field input {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+.field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.search-actions { display: flex; gap: 8px; align-items: end; }
+
+/* --- Кнопки ------------------------------------------------------------- */
+.btn {
+  font: inherit;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 9px 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+.btn:hover { background: var(--ink); color: var(--paper); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: #b00015; border-color: #b00015; color: #fff; }
+.btn-sm { padding: 6px 10px; font-size: 12px; }
+
+/* --- Грид-каталог ------------------------------------------------------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--gap);
+}
+.card {
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.card-cover {
+  aspect-ratio: 2 / 3;
+  background: #f2f2f2;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.card-cover img { width: 100%; height: 100%; object-fit: cover; }
+.card-cover .no-cover {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.card-body { padding: 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.card-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0;
+}
+.card-title a { text-decoration: none; }
+.card-title a:hover { color: var(--accent); }
+.card-authors { font-size: 13px; color: var(--muted); margin: 0; }
+.card-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.badge {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--line);
+  padding: 1px 6px;
+  color: var(--ink);
+}
+.card-footer { margin-top: auto; padding-top: 8px; }
+
+/* --- Таблица (список без метаданных) ----------------------------------- */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th {
+  text-align: left;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  border-bottom: 2px solid var(--line);
+  padding: 8px;
+  font-weight: 700;
+}
+.table td { border-bottom: 1px solid #ddd; padding: 8px; vertical-align: top; }
+.table tr:hover td { background: #fafafa; }
+.table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.table th.sortable:hover { color: var(--accent, #d00); }
+.sort-arrow { font-size: 10px; }
+.nowrap { white-space: nowrap; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+/* --- Карточка книги (просмотр) ----------------------------------------- */
+.book-view { display: grid; grid-template-columns: 280px 1fr; gap: var(--gap); }
+.book-view .cover { border: 1px solid var(--line); aspect-ratio: 2 / 3; background: #f2f2f2; }
+.book-view .cover img { width: 100%; height: 100%; object-fit: cover; }
+.book-view h1 { font-size: 28px; line-height: 1.15; margin: 0 0 8px; }
+.book-view .authors { font-size: 16px; color: var(--muted); margin: 0 0 16px; }
+dl.specs { display: grid; grid-template-columns: 160px 1fr; gap: 6px 16px; margin: 16px 0; font-size: 14px; }
+dl.specs dt { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: 0.06em; }
+dl.specs dd { margin: 0; }
+
+/* --- Прочее ------------------------------------------------------------- */
+.muted { color: var(--muted); }
+.error { color: var(--accent); font-size: 14px; }
+.empty { color: var(--muted); padding: 40px 0; font-size: 14px; }
+.count { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+
+@media (max-width: 720px) {
+  .book-view { grid-template-columns: 1fr; }
+  .nav { flex-wrap: wrap; gap: 12px 20px; }
+}

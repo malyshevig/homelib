@@ -55,3 +55,45 @@ async def test_get_card_network_error_raises() -> None:
 
     with pytest.raises(httpx.ConnectError):
         await _client(handler).get_card(SHA)
+
+
+async def test_list_books_single_page() -> None:
+    """Меньше страницы карточек — один запрос, результат как есть."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/books"
+        assert request.url.params["limit"] == "500"
+        assert request.url.params["offset"] == "0"
+        return httpx.Response(200, json=[{"sha256": SHA}, {"sha256": "b" * 64}])
+
+    books = await _client(handler).list_books()
+    assert len(books) == 2
+
+
+async def test_list_books_paginates_until_short_page() -> None:
+    """Полная страница запрашивает следующую; короткий/пустой — стоп."""
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        offset = int(request.url.params["offset"])
+        calls.append(offset)
+        # Первая страница полная (500) — клиент должен запросить offset=500;
+        # вторая короткая (1) — останавливаемся.
+        if offset == 0:
+            return httpx.Response(200, json=[{"sha256": str(i)} for i in range(500)])
+        return httpx.Response(200, json=[{"sha256": "last"}])
+
+    books = await _client(handler).list_books()
+    assert calls == [0, 500]
+    assert len(books) == 501
+    assert books[-1]["sha256"] == "last"
+
+
+async def test_list_books_error_raises() -> None:
+    """Ошибка страницы приводит к BookCardsError."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    with pytest.raises(BookCardsError):
+        await _client(handler).list_books()

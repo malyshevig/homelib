@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listAuthors } from "../api.js";
 
-// Список авторов с поиском по первым символам имени (префикс-фильтр).
+// Список авторов с клиентской фильтрацией: весь список загружается один раз,
+// фильтрация идёт на клиенте по мере ввода, без запросов к серверу.
 export default function AuthorsPage() {
-  const [input, setInput] = useState("");
-  const [prefix, setPrefix] = useState("");
+  const [query, setQuery] = useState("");
   const [authors, setAuthors] = useState([]);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -13,9 +13,10 @@ export default function AuthorsPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    listAuthors(prefix)
+    listAuthors()
       .then((data) => {
-        if (!cancelled) setAuthors(data);
+        // Пустые записи (книги без автора) в список не выводим
+        if (!cancelled) setAuthors(data.filter((a) => a && a.trim()));
       })
       .catch((e) => {
         if (!cancelled) setError(e.message);
@@ -26,28 +27,31 @@ export default function AuthorsPage() {
     return () => {
       cancelled = true;
     };
-  }, [prefix]);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return authors;
+    return authors.filter((author) => author.toLowerCase().includes(q));
+  }, [authors, query]);
 
   return (
     <div>
       <h1>Авторы</h1>
-      <form onSubmit={(e) => { e.preventDefault(); setPrefix(input); }}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Поиск по первым символам имени"
-          style={{ width: "60%" }}
-        />
-        <button type="submit">Найти</button>
-      </form>
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Фильтр по имени"
+        style={{ width: "60%" }}
+      />
       {error && <p style={{ color: "red" }}>{error}</p>}
       {loading && <p>Загрузка…</p>}
       <ul>
-        {authors.map((author) => (
+        {filtered.map((author) => (
           <li key={author}>{author}</li>
         ))}
       </ul>
-      {!loading && !error && authors.length === 0 && <p>Авторы не найдены.</p>}
+      {!loading && !error && filtered.length === 0 && <p>Авторы не найдены.</p>}
     </div>
   );
 }

@@ -58,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             size_bytes=payload.size_bytes,
             mime_type=payload.mime_type,
             description=payload.description,
+            filename=payload.filename,
         )
         await session.commit()
         response.status_code = 201 if created else 200
@@ -80,7 +81,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.patch("/v1/books/{sha256}", response_model=BookCardRead)
     async def update_card(sha256: str, payload: BookCardUpdate, session: SessionDep):
-        card = await repository.update_mime_type(session, sha256, mime_type=payload.mime_type)
+        # Обновляем только переданные поля (exclude_unset), чтобы обновление
+        # filename не затирало mime_type и наоборот
+        updates = payload.model_dump(exclude_unset=True)
+        card = await repository.update_card(session, sha256, updates)
         if card is None:
             raise HTTPException(status_code=404, detail="Карточка не найдена")
         await session.commit()

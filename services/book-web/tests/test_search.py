@@ -46,6 +46,36 @@ def test_build_search_body_offset() -> None:
     assert body["from"] == 10
 
 
+def test_build_search_body_single_field() -> None:
+    """Одно поле — match-клауза по этому полю."""
+    body = build_search_body(None, fields={"title": "Python"}, limit=20, offset=0)
+    assert body["query"] == {"match": {"title": "Python"}}
+
+
+def test_build_search_body_multiple_fields_is_and() -> None:
+    """Несколько полей — bool.must (логическое И)."""
+    body = build_search_body(
+        None, fields={"title": "Python", "authors": "Лутц"}, limit=20, offset=0
+    )
+    assert body["query"] == {
+        "bool": {"must": [{"match": {"title": "Python"}}, {"match": {"authors": "Лутц"}}]}
+    }
+
+
+def test_build_search_body_empty_fields_is_match_all() -> None:
+    """Пустые fields и пустой запрос — match_all."""
+    body = build_search_body(None, fields={}, limit=20, offset=0)
+    assert body["query"] == {"match_all": {}}
+
+
+def test_build_search_body_field_and_query_combined() -> None:
+    """Поля и старый q объединяются в bool.must."""
+    body = build_search_body("dune", fields={"title": "Python"}, limit=20, offset=0)
+    must = body["query"]["bool"]["must"]
+    assert must[0] == {"match": {"title": "Python"}}
+    assert "multi_match" in must[1]
+
+
 # --- BookSearch -------------------------------------------------------------
 
 

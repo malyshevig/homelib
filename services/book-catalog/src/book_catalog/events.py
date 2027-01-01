@@ -24,6 +24,10 @@ class MetaReadyEvent:
     authors: list | None
     publisher: str | None
     year: str | None
+    # Имя исходного файла и описание (caption сообщения Telegram); добавлены
+    # для каталожного поиска
+    filename: str | None = None
+    description: str | None = None
 
     @classmethod
     def from_json(cls, body: bytes | str) -> "MetaReadyEvent":
@@ -37,4 +41,6 @@ class MetaReadyEvent:
             authors=data.get("authors"),
             publisher=data.get("publisher"),
             year=data.get("year"),
+            filename=data.get("filename"),
+            description=data.get("description"),
         )

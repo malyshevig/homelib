@@ -283,6 +283,39 @@ async def test_handle_converted_event_publishes_on_success(monkeypatch) -> None:
     assert publisher.published[0].year == "2020"
 
 
+async def test_handle_converted_event_publishes_filename_and_description(
+    monkeypatch,
+) -> None:
+    """meta_ready содержит filename и description (caption) из события."""
+    metadata = _metadata()
+
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
+        return metadata
+
+    monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)
+    publisher = _FakePublisher()
+    body = json.dumps(
+        {
+            "sha256": "a" * 64,
+            "markdown_s3_key": "markdown/x.md",
+            "caption": "Название из Telegram",
+            "filename": "book.pdf",
+        }
+    ).encode()
+
+    await main_module.handle_converted_event(
+        body,
+        sessionmaker=_FakeSessionmaker(),
+        storage=None,
+        publisher=publisher,
+        max_attempts=3,
+    )
+
+    published = publisher.published[0]
+    assert published.filename == "book.pdf"
+    assert published.description == "Название из Telegram"
+
+
 async def test_handle_converted_event_publishes_placeholder_with_null_isbn(
     monkeypatch,
 ) -> None:

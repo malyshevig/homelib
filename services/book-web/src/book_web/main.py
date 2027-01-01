@@ -28,6 +28,7 @@ from book_web.db import BookMetadataDB, create_sessionmaker
 from book_web.first_page import FirstPageRenderer
 from book_web.publisher import BookEventPublisher
 from book_web.search import BookSearch
+from book_web.semantic_client import SemanticSearchClient
 from book_web.storage import MarkdownStorage
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,9 @@ async def prepare(settings: Settings):
 
     metadata_db = BookMetadataDB(create_sessionmaker(settings.book_metadata_database_url))
     cards_client = BookCardsClient(settings.book_cards_url)
+    # Семантический поиск (book-search) — вторичная функция: при недоступности
+    # сервиса эндпоинт отдаёт 503, запуск book-web от неё не зависит
+    semantic_client = SemanticSearchClient(settings.book_search_url)
     first_page = FirstPageRenderer(s3_client, settings.s3_bucket)
     markdown_storage = MarkdownStorage(s3_client, settings.s3_bucket)
 
@@ -104,11 +108,13 @@ async def prepare(settings: Settings):
         markdown_storage,
         publisher,
         {"opensearch": search.ping, "s3": lambda: _check_s3(s3_client, settings.s3_bucket)},
+        semantic_search=semantic_client,
     )
     _add_spa(app)
 
     async def cleanup() -> None:
         await cards_client.aclose()
+        await semantic_client.aclose()
         await channel.close()
         await rabbit_connection.close()
         os_client.close()

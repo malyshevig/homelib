@@ -32,3 +32,11 @@ class MarkdownStorage:
             return True
         except Exception:  # noqa: BLE001 — нет объекта или сбой S3 = markdown нет
             return False
+
+    def get_object_body(self, s3_key: str):
+        """Возвращает тело S3-объекта (StreamingBody) для стриминга оригинала.
+
+        Синхронный вызов (boto3) — вызывается через ``asyncio.to_thread``.
+        Бросает исключение, если объект не найден или S3 недоступен.
+        """
+        return self._s3.get_object(Bucket=self._bucket, Key=s3_key)["Body"]

@@ -33,6 +33,22 @@ def test_from_json_parses_all_fields() -> None:
     assert event.markdown_s3_key == "markdown/a.md"
 
 
+def test_from_json_parses_filename_and_description() -> None:
+    """filename и description (caption) извлекаются из события."""
+    event = MetaReadyEvent.from_json(
+        json.dumps({**_EVENT, "filename": "book.pdf", "description": "Описание из Telegram"})
+    )
+    assert event.filename == "book.pdf"
+    assert event.description == "Описание из Telegram"
+
+
+def test_from_json_filename_description_default_none() -> None:
+    """При отсутствии filename/description дают None (обратная совместимость)."""
+    event = MetaReadyEvent.from_json(json.dumps(_EVENT))
+    assert event.filename is None
+    assert event.description is None
+
+
 def test_from_json_accepts_bytes() -> None:
     """Тело сообщения RabbitMQ (bytes) разбирается наравне со строкой."""
     event = MetaReadyEvent.from_json(json.dumps(_EVENT).encode("utf-8"))

@@ -48,6 +48,29 @@ async def test_process_event_indexes_document() -> None:
 
 
 @pytest.mark.asyncio
+async def test_process_event_indexes_filename_and_description() -> None:
+    """Документ содержит filename и description (поля поиска)."""
+    store = FakeStore()
+    event = MetaReadyEvent(
+        sha256="a" * 64,
+        isbn=None,
+        markdown_s3_key="markdown/a.md",
+        title="Book",
+        authors=None,
+        publisher=None,
+        year=None,
+        filename="book.pdf",
+        description="Описание из Telegram",
+    )
+
+    await process_event(event, store=store)
+
+    doc = store.indexed[0]
+    assert doc["filename"] == "book.pdf"
+    assert doc["description"] == "Описание из Telegram"
+
+
+@pytest.mark.asyncio
 async def test_process_event_propagates_failure() -> None:
     """Сбой OpenSearch пробрасывается — слой RabbitMQ повторит обработку."""
     store = FakeStore(fail=True)

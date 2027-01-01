@@ -23,6 +23,8 @@ class BookCardCreate(BaseModel):
     mime_type: str | None = None
     # Описание книги (например, текст сообщения Telegram); опционально
     description: str | None = None
+    # Имя исходного файла книги; опционально
+    filename: str | None = None
 
     @field_validator("sha256")
     @classmethod
@@ -51,10 +53,12 @@ class BookCardRead(BaseModel):
     size_bytes: int
     mime_type: str | None
     description: str | None
+    filename: str | None
     created_at: datetime
 
 
 class BookCardUpdate(BaseModel):
-    """Изменяемые поля карточки; сейчас только MIME-тип."""
+    """Изменяемые поля карточки: MIME-тип и имя файла (для backfill)."""
 
     mime_type: str | None = None
+    filename: str | None = None

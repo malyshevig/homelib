@@ -28,12 +28,14 @@ async def create_or_get(
     size_bytes: int,
     mime_type: str | None,
     description: str | None = None,
+    filename: str | None = None,
 ) -> tuple[BookCard, bool]:
     """Создаёт карточку или возвращает существующую по SHA-256.
 
     Возвращает пару ``(карточка, создана_ли_сейчас)``. Гонка одновременного
     создания того же хеша гасится повторным чтением после нарушения уникальности.
-    Описание задаётся только при создании; существующая карточка не изменяется.
+    Описание и имя файла задаются только при создании; существующая карточка
+    не изменяется (её обновление — отдельный ``update_card``).
     """
     existing = await session.get(BookCard, sha256)
     if existing is not None:
@@ -44,6 +46,7 @@ async def create_or_get(
         size_bytes=size_bytes,
         mime_type=mime_type,
         description=description,
+        filename=filename,
         created_at=_utcnow(),
     )
     session.add(card)
@@ -81,6 +84,24 @@ async def update_mime_type(
     if card is None:
         return None
     card.mime_type = mime_type
+    await session.flush()
+    return card
+
+
+async def update_card(
+    session: AsyncSession, sha256: str, updates: dict
+) -> BookCard | None:
+    """Обновляет переданные поля карточки; ``None``, если карточка отсутствует.
+
+    ``updates`` — словарь «имя поля → новое значение»; обновляются только
+    перечисленные поля, остальные остаются без изменений (используется PATCH-ом
+    с ``exclude_unset``, чтобы обновление filename не затирало mime_type).
+    """
+    card = await session.get(BookCard, sha256)
+    if card is None:
+        return None
+    for field, value in updates.items():
+        setattr(card, field, value)
     await session.flush()
     return card
 

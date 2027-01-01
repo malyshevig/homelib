@@ -44,11 +44,12 @@ class BookCardsClient:
         size_bytes: int,
         mime_type: str | None,
         description: str | None = None,
+        filename: str | None = None,
     ) -> dict[str, Any]:
         """Создаёт карточку книги; повтор того же SHA-256 идемпотентен.
 
         ``description`` — описание книги (например, текст сообщения Telegram);
-        опционально, задаётся при создании карточки.
+        ``filename`` — имя исходного файла; опционально, задаётся при создании.
         """
         payload = {
             "sha256": sha256,
@@ -56,6 +57,7 @@ class BookCardsClient:
             "size_bytes": size_bytes,
             "mime_type": mime_type,
             "description": description,
+            "filename": filename,
         }
         response = await self._send(lambda: self._client.post(f"{self._base_url}/v1/books", json=payload))
         self._ensure_ok(response, "POST /v1/books", allowed=(200, 201))

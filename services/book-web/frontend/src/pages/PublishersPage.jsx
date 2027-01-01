@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listPublishers } from "../api.js";
 
-// Список издательств с поиском по первым символам названия (префикс-фильтр).
+// Список издательств с клиентской фильтрацией: весь список загружается один
+// раз, фильтрация идёт на клиенте по мере ввода, без запросов к серверу.
 export default function PublishersPage() {
-  const [input, setInput] = useState("");
-  const [prefix, setPrefix] = useState("");
+  const [query, setQuery] = useState("");
   const [publishers, setPublishers] = useState([]);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -13,9 +13,10 @@ export default function PublishersPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    listPublishers(prefix)
+    listPublishers()
       .then((data) => {
-        if (!cancelled) setPublishers(data);
+        // Пустые записи (книги без издательства) в список не выводим
+        if (!cancelled) setPublishers(data.filter((p) => p && p.trim()));
       })
       .catch((e) => {
         if (!cancelled) setError(e.message);
@@ -26,28 +27,31 @@ export default function PublishersPage() {
     return () => {
       cancelled = true;
     };
-  }, [prefix]);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return publishers;
+    return publishers.filter((publisher) => publisher.toLowerCase().includes(q));
+  }, [publishers, query]);
 
   return (
     <div>
       <h1>Издательства</h1>
-      <form onSubmit={(e) => { e.preventDefault(); setPrefix(input); }}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Поиск по первым символам названия"
-          style={{ width: "60%" }}
-        />
-        <button type="submit">Найти</button>
-      </form>
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Фильтр по названию"
+        style={{ width: "60%" }}
+      />
       {error && <p style={{ color: "red" }}>{error}</p>}
       {loading && <p>Загрузка…</p>}
       <ul>
-        {publishers.map((publisher) => (
+        {filtered.map((publisher) => (
           <li key={publisher}>{publisher}</li>
         ))}
       </ul>
-      {!loading && !error && publishers.length === 0 && <p>Издательства не найдены.</p>}
+      {!loading && !error && filtered.length === 0 && <p>Издательства не найдены.</p>}
     </div>
   );
 }

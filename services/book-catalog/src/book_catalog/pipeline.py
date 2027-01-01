@@ -34,4 +34,6 @@ def _build_document(event: MetaReadyEvent) -> dict:
         "authors": event.authors,
         "publisher": event.publisher,
         "year": event.year,
+        "filename": event.filename,
+        "description": event.description,
     }

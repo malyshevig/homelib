@@ -47,6 +47,7 @@ class BookEventPublisher:
         markdown_s3_key: str,
         fmt: str,
         caption: str | None = None,
+        filename: str | None = None,
     ) -> None:
         """Публикует ``book.converted`` — повторное обогащение метаданными."""
         body = json.dumps(
@@ -59,6 +60,8 @@ class BookEventPublisher:
                 "converted_at": datetime.now(timezone.utc).isoformat(),
                 # Название из данных Telegram для карточки без библиографии
                 "caption": caption,
+                # Имя исходного файла — для каталожного поиска (book-catalog)
+                "filename": filename,
             },
             ensure_ascii=False,
         )

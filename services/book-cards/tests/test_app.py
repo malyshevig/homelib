@@ -37,6 +37,37 @@ async def test_create_card_without_description(client: httpx.AsyncClient) -> Non
     assert response.json()["description"] is None
 
 
+async def test_create_card_with_filename_returns_201(client: httpx.AsyncClient) -> None:
+    """Создание с именем файла возвращает 201 и имя файла в ответе."""
+    payload = {**CREATE_PAYLOAD, "filename": "Изучаем Python.pdf"}
+    response = await client.post("/v1/books", json=payload)
+
+    assert response.status_code == 201
+    assert response.json()["filename"] == "Изучаем Python.pdf"
+
+
+async def test_get_card_returns_filename(client: httpx.AsyncClient) -> None:
+    """Чтение карточки возвращает сохранённое имя файла."""
+    payload = {**CREATE_PAYLOAD, "filename": "book.pdf"}
+    await client.post("/v1/books", json=payload)
+
+    response = await client.get(f"/v1/books/{SHA_A}")
+    assert response.json()["filename"] == "book.pdf"
+
+
+async def test_update_card_changes_filename(client: httpx.AsyncClient) -> None:
+    """Обновление filename через PATCH меняет его, не затирая mime_type."""
+    payload = {**CREATE_PAYLOAD, "filename": "old.pdf"}
+    await client.post("/v1/books", json=payload)
+
+    response = await client.patch(f"/v1/books/{SHA_A}", json={"filename": "new.pdf"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["filename"] == "new.pdf"
+    assert body["mime_type"] == "epub"  # mime_type не затёрт (exclude_unset)
+
+
 async def test_get_card_returns_description(client: httpx.AsyncClient) -> None:
     """Чтение карточки возвращает сохранённое описание."""
     payload = {**CREATE_PAYLOAD, "description": "Описание книги"}

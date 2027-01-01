@@ -52,6 +52,10 @@ class BookMetaReadyEvent:
     # Издательство и год выпуска; добавлены для каталожного поиска (book-catalog)
     publisher: str | None = None
     year: str | None = None
+    # Имя исходного файла и описание (caption сообщения Telegram); добавлены
+    # для каталожного поиска (book-catalog)
+    filename: str | None = None
+    description: str | None = None
 
     def to_json(self) -> str:
         """Сериализует событие в JSON с ISO-датой и версией контракта."""
@@ -65,6 +69,8 @@ class BookMetaReadyEvent:
                 "authors": self.authors,
                 "publisher": self.publisher,
                 "year": self.year,
+                "filename": self.filename,
+                "description": self.description,
                 "source": self.source,
                 "enriched_at": self.enriched_at.isoformat(),
             },

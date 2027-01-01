@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # Сервис карточек книг (s3_key и mime_type оригинала)
     book_cards_url: str
 
+    # Сервис семантического поиска (book-search: Qdrant + эмбеддинги).
+    # Адрес внутри docker-сети; переопределяется переменной BOOK_SEARCH_URL.
+    book_search_url: str = "http://book-search:8085"
+
     # Внешний RabbitMQ (публикация событий повторной обработки книг)
     rabbitmq_url: str
 

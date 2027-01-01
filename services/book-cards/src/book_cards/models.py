@@ -28,4 +28,6 @@ class BookCard(Base):
     mime_type: Mapped[str | None] = mapped_column(Text)
     # Описание книги (текст сообщения Telegram); задаётся при создании
     description: Mapped[str | None] = mapped_column(Text)
+    # Имя исходного файла книги; задаётся при создании, обновляется при backfill
+    filename: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

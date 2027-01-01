@@ -22,9 +22,11 @@ class BookSearch:
         self._client = client
         self._index = index
 
-    async def search(self, query: str | None = None, *, limit: int = 20, offset: int = 0) -> list[dict]:
-        """Возвращает список книг (``_source``) по запросу или весь список при пустом ``query``."""
-        body = build_search_body(query, limit=limit, offset=offset)
+    async def search(
+        self, query: str | None = None, *, fields: dict | None = None, limit: int = 20, offset: int = 0
+    ) -> list[dict]:
+        """Возвращает список книг (``_source``) по запросу/полям или весь список при пустых."""
+        body = build_search_body(query, fields=fields, limit=limit, offset=offset)
         result = await asyncio.to_thread(self._client.search, index=self._index, body=body)
         return [hit["_source"] for hit in result["hits"]["hits"]]
 
@@ -36,10 +38,26 @@ class BookSearch:
             return False
 
 
-def build_search_body(query: str | None, *, limit: int, offset: int) -> dict:
-    """Собирает тело запроса: multi_match по полям или match_all при пустом запросе."""
+def build_search_body(
+    query: str | None = None, *, fields: dict | None = None, limit: int, offset: int
+) -> dict:
+    """Собирает тело запроса OpenSearch.
+
+    ``fields`` — словарь «поле индекса → значение» для поиска по отдельным
+    полям; непустые значения объединяются логическим И (``bool.must``).
+    ``query`` — старый полнотекстовый multi_match по всем полям (совместимость).
+    Ни того, ни другого — ``match_all`` (список без фильтра).
+    """
+    must: list[dict] = []
+    for field, value in (fields or {}).items():
+        if value:
+            must.append({"match": {field: value}})
     if query:
-        clause = {"multi_match": {"query": query, "fields": _SEARCH_FIELDS}}
+        must.append({"multi_match": {"query": query, "fields": _SEARCH_FIELDS}})
+    if not must:
+        clause: dict = {"match_all": {}}
+    elif len(must) == 1:
+        clause = must[0]
     else:
-        clause = {"match_all": {}}
+        clause = {"bool": {"must": must}}
     return {"query": clause, "size": limit, "from": offset}

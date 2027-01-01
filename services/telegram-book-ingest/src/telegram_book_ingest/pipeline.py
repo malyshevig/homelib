@@ -75,7 +75,8 @@ async def process_message(
     # недоступности сервиса карточек исключение пробрасывается и курсор не двигается
     for candidate, stored in stored_books:
         await _ensure_card(
-            cards_client, stored, candidate.mime_type, candidate.caption
+            cards_client, stored, candidate.mime_type, candidate.caption,
+            candidate.filename,
         )
         logger.info(
             "Сообщение %s/%s: карточка %s… готова", dialog_id, message_id, stored.sha256[:12]
@@ -130,6 +131,7 @@ async def _ensure_card(
     stored: StoredBook,
     mime_type: str | None,
     description: str | None,
+    filename: str | None = None,
 ) -> None:
     """Гарантирует наличие карточки книги в сервисе book-cards.
 
@@ -147,6 +149,7 @@ async def _ensure_card(
         size_bytes=stored.size_bytes,
         mime_type=mime_type,
         description=description,
+        filename=filename,
     )
 
 
