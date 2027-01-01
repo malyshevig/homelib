@@ -3,6 +3,27 @@
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
+// Приводит поле authors к массиву строк. Каталог может вернуть authors строкой
+// (JSON-строка массива, например '["Имя"]', либо 'null') — разбираем её; null/
+// undefined/«null» — пустой массив. Защита рендера от падения, если тип поля
+// окажется отличным от массива (иначе .join у строки бросает TypeError).
+export function asAuthorList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === "null") return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+      if (typeof parsed === "string") return [parsed];
+    } catch {
+      // не JSON — считаем строку одним автором
+    }
+    return [trimmed];
+  }
+  return [];
+}
+
 async function _getJson(url) {
   const response = await fetch(url);
   if (!response.ok) {

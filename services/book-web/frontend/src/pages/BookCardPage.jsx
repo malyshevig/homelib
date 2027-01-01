@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { getBook, firstPageUrl, downloadBookUrl } from "../api.js";
+import { getBook, firstPageUrl, downloadBookUrl, asAuthorList } from "../api.js";
 
 // Карточка книги: библиография, данные исходного файла (имя/размер/MIME из
 // book-cards), описание, первая страница и скачивание оригинала.
@@ -39,8 +39,8 @@ export default function BookCardPage() {
         </div>
         <div>
           <h1>{book.title || "(без названия)"}</h1>
-          {(book.authors || []).length > 0 && (
-            <p className="authors">{book.authors.join(", ")}</p>
+          {asAuthorList(book.authors).length > 0 && (
+            <p className="authors">{asAuthorList(book.authors).join(", ")}</p>
           )}
           <p>
             <a className="btn btn-primary" href={downloadBookUrl(sha256)} download>

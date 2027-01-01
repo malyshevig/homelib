@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { searchBooks, downloadBookUrl } from "../api.js";
+import { searchBooks, downloadBookUrl, asAuthorList } from "../api.js";
 
 // Поля поиска (логическое И): параметр API → подпись в панели
 const FIELDS = [
@@ -18,7 +18,7 @@ const EMPTY = Object.fromEntries(FIELDS.map(([k]) => [k, ""]));
 // Числовые/датовые значения извлекаются как числа (корректная сортировка).
 const COLUMNS = [
   { key: "title", label: "Название", get: (b) => b.title || "" },
-  { key: "authors", label: "Авторы", get: (b) => (b.authors || []).join(", ") },
+  { key: "authors", label: "Авторы", get: (b) => asAuthorList(b.authors).join(", ") },
   { key: "publisher", label: "Издательство", get: (b) => b.publisher || "" },
   { key: "year", label: "Год", get: (b) => Number(b.year) || 0 },
   { key: "isbn", label: "ISBN", get: (b) => b.isbn || "" },
@@ -143,7 +143,7 @@ export default function BooksPage() {
                     <td>
                       <Link to={`/books/${book.sha256}`}>{book.title || "(без названия)"}</Link>
                     </td>
-                    <td>{(book.authors || []).join(", ") || "—"}</td>
+                    <td>{asAuthorList(book.authors).join(", ") || "—"}</td>
                     <td>{book.publisher || "—"}</td>
                     <td>{book.year || "—"}</td>
                     <td className="mono">{book.isbn || "—"}</td>

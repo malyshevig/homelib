@@ -31,6 +31,7 @@ book-web; URL к OpenSearch с хоста, не ``host.docker.internal``):
 """
 
 import asyncio
+import json
 import os
 
 import asyncpg
@@ -41,6 +42,20 @@ from opensearchpy.helpers import bulk
 def _dsn(url: str) -> str:
     """Приводит SQLAlchemy URL (postgresql+asyncpg://) к DSN для asyncpg."""
     return url.replace("postgresql+asyncpg://", "postgresql://")
+
+
+def _parse_json(value):
+    """Восстанавливает значение JSON-колонки из сырого asyncpg.
+
+    asyncpg не десериализует ``json``/``jsonb`` сам и возвращает их строкой
+    (``'["Автор"]'`` либо ``'null'``). Без разбора документ каталога получил бы
+    ``authors`` строкой, а не массивом — в отличие от штатного конвейера
+    (book-metadata → book-catalog), где SQLAlchemy десериализует JSON-колонку в
+    list. Приводим к тому же виду: list / None.
+    """
+    if isinstance(value, str):
+        return json.loads(value)
+    return value
 
 
 def _opensearch_client() -> OpenSearch:
@@ -61,7 +76,7 @@ def _build_document(card: dict, meta: dict | None) -> dict:
     """
     if meta is not None:
         title = meta["title"]
-        authors = meta["authors"]
+        authors = _parse_json(meta["authors"])
         isbn = meta["isbn"]
         publisher = meta["publisher"]
         year = meta["year"]
