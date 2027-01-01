@@ -154,7 +154,10 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       BOOK_CARDS_URL: http://book-cards:8081
-      METADATA_SERVICES: ${METADATA_SERVICES:-openl,wiki,goob}
+      # Локальный REST-сервис метаданных по ISBN (isbnlib + LLM-fallback);
+      # из контейнера хост доступен как host.docker.internal
+      METADATA_SERVICE_URL: ${METADATA_SERVICE_URL:-http://host.docker.internal:8025}
+      METADATA_SERVICE_TIMEOUT: ${METADATA_SERVICE_TIMEOUT:-120}
       HEALTH_PORT: "8083"
       TRACING_ENDPOINT: ${TRACING_ENDPOINT:-http://host.docker.internal:4318/v1/traces}
       TRACING_ENABLED: ${TRACING_ENABLED:-true}

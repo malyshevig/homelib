@@ -7,11 +7,9 @@ S3/получения метаданных пробрасываются наве
 повторять ли обработку.
 """
 
-import asyncio
 import logging
 import os
 import tempfile
-import time
 from datetime import datetime, timezone
 
 from book_metadata import db, isbn
@@ -34,9 +32,8 @@ async def process_event(
     session,
     storage: MarkdownStorage,
     cards_client=None,
-    metadata_services: tuple[str, ...] | None = None,
+    metadata_client,
     max_attempts: int = 5,
-    sleep=time.sleep,
 ) -> BookMetadata | None:
     """Обрабатывает событие конвертации; возвращает сохранённые BookMetadata или None.
 
@@ -44,15 +41,12 @@ async def process_event(
     - обогащённая запись уже есть — пропуск (идемпотентность);
     - метаданные найдены — создать обогащённую запись либо дообогащить
       существующую карточку без библиографии (обновление на месте);
-    - метаданные не найдены (нет ISBN либо не найден ни в одном сервисе) —
+    - метаданные не найдены (нет ISBN либо REST-сервис ответил «не найдено») —
       создать карточку без библиографии (название из caption/имени файла) либо,
       если она уже есть, оставить её без изменений.
 
-    ``metadata_services`` — цепочка сервисов метаданных; ``None`` — дефолтная
-    (``isbn.DEFAULT_METADATA_SERVICES``). Задаётся настройкой сервиса.
+    ``metadata_client`` — клиент REST-сервиса метаданных по ISBN.
     """
-    if metadata_services is None:
-        metadata_services = isbn.DEFAULT_METADATA_SERVICES
     # Атрибут книги на консьюмерском спане — для фильтрации трасс по SHA-256
     set_span_attribute(SHA256_ATTRIBUTE, event.sha256)
     existing = await db.get_by_sha256(session, event.sha256)
@@ -65,16 +59,12 @@ async def process_event(
     markdown = await _download_markdown(event.markdown_s3_key, storage)
     isbn_code = isbn.extract_isbn(markdown)
 
-    # Получение метаданных — сетевая операция с повторами, выносим в поток.
-    # Только если ISBN извлечён; возвращает (метаданные, имя сервиса) или None.
+    # Получение метаданных — асинхронный запрос к REST-сервису с повторами.
+    # Только если ISBN извлечён; возвращает (метаданные, source) или None.
     result = None
     if isbn_code is not None:
-        result = await asyncio.to_thread(
-            isbn.fetch_metadata,
-            isbn_code,
-            services=metadata_services,
-            max_attempts=max_attempts,
-            sleep=sleep,
+        result = await metadata_client.fetch_metadata(
+            isbn_code, max_attempts=max_attempts
         )
 
     if result:
@@ -123,24 +113,25 @@ async def _download_markdown(s3_key: str, storage: MarkdownStorage) -> str:
 def _build_metadata(
     event: ConvertedBookEvent, isbn_code: str, meta: dict, source: str
 ) -> BookMetadata:
-    """Собирает запись BookMetadata из события и ответа веб-сервиса.
+    """Собирает запись BookMetadata из события и ответа REST-сервиса.
 
     Поля берутся через ``get``: отсутствующие поля (например, описание или
-    обложка, которые даёт не каждый сервис) остаются ``None``.
+    обложка, которые даёт не каждый сервис) остаются ``None``. ``subjects``
+    REST-сервис метаданных не возвращает.
     """
     now = datetime.now(timezone.utc)
-    year = meta.get("Year")
+    year = meta.get("year")
     return BookMetadata(
         sha256=event.sha256,
         isbn=isbn_code,
         markdown_key=event.markdown_s3_key,
-        title=meta.get("Title"),
-        authors=meta.get("Authors"),
-        publisher=meta.get("Publisher"),
+        title=meta.get("title"),
+        authors=meta.get("authors"),
+        publisher=meta.get("publisher"),
         year=str(year) if year is not None else None,
-        description=meta.get("Description"),
-        cover_url=meta.get("Cover"),
-        subjects=meta.get("Subjects"),
+        description=meta.get("description"),
+        cover_url=meta.get("cover_url"),
+        subjects=None,
         source=source,
         fetched_at=now,
         created_at=now,
@@ -200,14 +191,14 @@ def _apply_metadata(
     выполняет вызывающий через ``db.update_metadata`` — дубликат не создаётся.
     """
     now = datetime.now(timezone.utc)
-    year = meta.get("Year")
+    year = meta.get("year")
     metadata.isbn = isbn_code
-    metadata.title = meta.get("Title")
-    metadata.authors = meta.get("Authors")
-    metadata.publisher = meta.get("Publisher")
+    metadata.title = meta.get("title")
+    metadata.authors = meta.get("authors")
+    metadata.publisher = meta.get("publisher")
     metadata.year = str(year) if year is not None else None
-    metadata.description = meta.get("Description")
-    metadata.cover_url = meta.get("Cover")
-    metadata.subjects = meta.get("Subjects")
+    metadata.description = meta.get("description")
+    metadata.cover_url = meta.get("cover_url")
+    metadata.subjects = None  # REST-сервис метаданных не возвращает subjects
     metadata.source = source
     metadata.fetched_at = now

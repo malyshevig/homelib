@@ -20,6 +20,7 @@ from book_metadata.cards_client import BookCardsClient
 from book_metadata.config import Settings
 from book_metadata.events import BookMetaReadyEvent, ConvertedBookEvent
 from book_metadata.health import create_health_app
+from book_metadata.metadata_client import MetadataClient
 from book_metadata.models import BookMetadata
 from book_metadata.rabbitmq import MetaReadyPublisher, start_consuming
 from book_metadata.storage import MarkdownStorage
@@ -130,7 +131,7 @@ async def handle_converted_event(
     storage,
     publisher,
     cards_client=None,
-    metadata_services=None,
+    metadata_client,
     max_attempts: int,
 ):
     """Обрабатывает событие book.converted: обогащение, commit, публикация.
@@ -146,7 +147,7 @@ async def handle_converted_event(
             session=session,
             storage=storage,
             cards_client=cards_client,
-            metadata_services=metadata_services,
+            metadata_client=metadata_client,
             max_attempts=max_attempts,
         )
         await session.commit()
@@ -165,6 +166,9 @@ async def run(settings: Settings) -> None:
     storage = MarkdownStorage(s3_client, settings.s3_bucket)
     publisher = MetaReadyPublisher(channel, settings.rabbitmq_exchange)
     cards_client = BookCardsClient(settings.book_cards_url)
+    metadata_client = MetadataClient(
+        settings.metadata_service_url, timeout=settings.metadata_service_timeout
+    )
 
     async def handler(body: bytes) -> None:
         await handle_converted_event(
@@ -173,7 +177,7 @@ async def run(settings: Settings) -> None:
             storage=storage,
             publisher=publisher,
             cards_client=cards_client,
-            metadata_services=settings.metadata_services_tuple,
+            metadata_client=metadata_client,
             max_attempts=settings.max_attempts,
         )
 
@@ -204,6 +208,7 @@ async def run(settings: Settings) -> None:
         await connection.close()
         await engine.dispose()
         await cards_client.aclose()
+        await metadata_client.aclose()
     logger.info("Сервис завершён")
 
 

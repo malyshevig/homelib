@@ -29,6 +29,7 @@ def _settings() -> Settings:
         s3_secret_key="secret",
         database_url="postgresql+asyncpg://user:pass@db:5432/meta",
         book_cards_url="http://book-cards:8081",
+        metadata_service_url="http://host.docker.internal:8025",
         _env_file=None,
     )
 
@@ -261,7 +262,7 @@ async def test_handle_converted_event_publishes_on_success(monkeypatch) -> None:
     """При успехе: book.meta_ready опубликован, метаданные возвращены."""
     metadata = _metadata()
 
-    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_client=None, max_attempts):
         return metadata
 
     monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)
@@ -272,6 +273,7 @@ async def test_handle_converted_event_publishes_on_success(monkeypatch) -> None:
         sessionmaker=_FakeSessionmaker(),
         storage=None,
         publisher=publisher,
+        metadata_client=None,
         max_attempts=3,
     )
 
@@ -289,7 +291,7 @@ async def test_handle_converted_event_publishes_filename_and_description(
     """meta_ready содержит filename и description (caption) из события."""
     metadata = _metadata()
 
-    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_client=None, max_attempts):
         return metadata
 
     monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)
@@ -308,6 +310,7 @@ async def test_handle_converted_event_publishes_filename_and_description(
         sessionmaker=_FakeSessionmaker(),
         storage=None,
         publisher=publisher,
+        metadata_client=None,
         max_attempts=3,
     )
 
@@ -331,7 +334,7 @@ async def test_handle_converted_event_publishes_placeholder_with_null_isbn(
         created_at=now,
     )
 
-    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_client=None, max_attempts):
         return placeholder
 
     monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)
@@ -342,6 +345,7 @@ async def test_handle_converted_event_publishes_placeholder_with_null_isbn(
         sessionmaker=_FakeSessionmaker(),
         storage=None,
         publisher=publisher,
+        metadata_client=None,
         max_attempts=3,
     )
 
@@ -355,7 +359,7 @@ async def test_handle_converted_event_publishes_placeholder_with_null_isbn(
 async def test_handle_converted_event_no_publish_on_skip(monkeypatch) -> None:
     """При пропуске (None): событие не публикуется."""
 
-    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_services=None, max_attempts):
+    async def fake_process_event(event, *, session, storage, cards_client=None, metadata_client=None, max_attempts):
         return None
 
     monkeypatch.setattr(main_module.pipeline, "process_event", fake_process_event)
@@ -366,6 +370,7 @@ async def test_handle_converted_event_no_publish_on_skip(monkeypatch) -> None:
         sessionmaker=_FakeSessionmaker(),
         storage=None,
         publisher=publisher,
+        metadata_client=None,
         max_attempts=3,
     )
 

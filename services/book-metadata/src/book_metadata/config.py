@@ -30,16 +30,13 @@ class Settings(BaseSettings):
     # description карточки = caption сообщения Telegram)
     book_cards_url: str
 
-    # Цепочка сервисов метаданных (fallback), через запятую, пробуются по порядку.
-    # Переопределяется METADATA_SERVICES; в окружениях, где wiki/Google Books
-    # недоступны (таймауты/429), достаточно "openl" — обработка без долгих
-    # повторов мёртвых сервисов.
-    metadata_services: str = "openl,wiki,goob"
-
-    @property
-    def metadata_services_tuple(self) -> tuple[str, ...]:
-        """Цепочка сервисов метаданных кортежем (разбор строки через запятую)."""
-        return tuple(s.strip() for s in self.metadata_services.split(",") if s.strip())
+    # Локальный REST-сервис метаданных по ISBN (ISBN Book Lookup Service):
+    # сам пробует isbnlib, затем LLM-агент с веб-поиском. Из контейнера хост
+    # доступен как host.docker.internal (см. docker-compose).
+    metadata_service_url: str
+    # Таймаут обращения к REST-сервису, секунд. Щедрый: LLM-fallback (веб-поиск
+    # + генерация) может занимать десятки секунд.
+    metadata_service_timeout: float = 120.0
 
     # Поведение сервиса
     log_level: str = "INFO"

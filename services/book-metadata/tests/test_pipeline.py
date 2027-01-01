@@ -1,7 +1,7 @@
 """Тесты конвейера: обогащение, карточка без библиографии, дообогащение, пропуски.
 
-Функции БД (``get_by_sha256``/``save_metadata``/``update_metadata``) и
-``isbn.fetch_metadata`` подменяются; хранилище — фейковое. Реальный
+Функции БД (``get_by_sha256``/``save_metadata``/``update_metadata``) подменяются;
+клиент REST-сервиса метаданных и хранилище — фейковые. Реальный
 ``isbn.extract_isbn`` работает на текстах с ISBN и без.
 """
 
@@ -51,6 +51,21 @@ class FakeCardsClient:
         return self._description
 
 
+class FakeMetadataClient:
+    """Заглушка клиента REST-сервиса метаданных: отдаёт результат или бросает."""
+
+    def __init__(self, result=None, error=None):
+        self._result = result
+        self._error = error
+        self.calls: list[str] = []
+
+    async def fetch_metadata(self, isbn, *, max_attempts=5):
+        self.calls.append(isbn)
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
 def _event(caption=None, filename=None) -> ConvertedBookEvent:
     return ConvertedBookEvent(
         sha256=SHA, markdown_s3_key="markdown/x.md", caption=caption, filename=filename
@@ -77,8 +92,8 @@ def _placeholder() -> BookMetadata:
 
 
 def _enriched() -> BookMetadata:
-    """Существующая обогащённая запись (source=openl)."""
-    return _record(isbn=ISBN, title="Book", source="openl")
+    """Существующая обогащённая запись (source=isbnlib)."""
+    return _record(isbn=ISBN, title="Book", source="isbnlib")
 
 
 def _patch_db(monkeypatch, existing, saved, updated) -> None:
@@ -98,33 +113,17 @@ def _patch_db(monkeypatch, existing, saved, updated) -> None:
     monkeypatch.setattr(pipeline.db, "update_metadata", fake_update)
 
 
-def _patch_fetch(monkeypatch, result) -> None:
-    """Подменяет isbn.fetch_metadata: возвращает result либо бросает исключение."""
-    if isinstance(result, Exception):
-        def fake(*args, **kwargs):
-            raise result
-
-        monkeypatch.setattr(pipeline.isbn, "fetch_metadata", fake)
-    else:
-        monkeypatch.setattr(pipeline.isbn, "fetch_metadata", lambda *a, **k: result)
-
-
 async def test_process_event_enriches_new_book(monkeypatch) -> None:
     """Успех: ISBN извлечён, метаданные найдены — сохранена обогащённая запись."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-    _patch_fetch(
-        monkeypatch,
-        ({"Title": "Book", "Authors": ["A"], "Publisher": "P", "Year": 2020}, "openl"),
+    client = FakeMetadataClient(
+        result=({"title": "Book", "authors": ["A"], "publisher": "P", "year": 2020}, "isbnlib")
     )
     storage = FakeStorage(MD_WITH_ISBN)
 
     metadata = await pipeline.process_event(
-        _event(),
-        session=FakeSession(),
-        storage=storage,
-        metadata_services=("openl",),
-        sleep=lambda d: None,
+        _event(), session=FakeSession(), storage=storage, metadata_client=client
     )
 
     assert metadata is not None
@@ -133,43 +132,42 @@ async def test_process_event_enriches_new_book(monkeypatch) -> None:
     assert metadata.isbn == ISBN
     assert metadata.title == "Book"
     assert metadata.authors == ["A"]
+    assert metadata.publisher == "P"
     assert metadata.year == "2020"
-    assert metadata.source == "openl"
+    assert metadata.source == "isbnlib"
+    assert client.calls == [ISBN]
 
 
 async def test_process_event_skips_enriched_book(monkeypatch) -> None:
     """Обогащённая запись уже есть — пропуск без скачивания и сохранения."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=_enriched(), saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, ({"Title": "X"}, "openl"))
+    client = FakeMetadataClient(result=({"title": "X"}, "isbnlib"))
     storage = FakeStorage(MD_WITH_ISBN)
 
     metadata = await pipeline.process_event(
-        _event(), session=FakeSession(), storage=storage, sleep=lambda d: None
+        _event(), session=FakeSession(), storage=storage, metadata_client=client
     )
 
     assert metadata is None
     assert storage.downloaded == []
     assert saved == []
     assert updated == []
+    assert client.calls == []  # клиент не дёргали при пропуске
 
 
 async def test_process_event_creates_placeholder_without_isbn(monkeypatch) -> None:
     """Нет ISBN в Markdown — карточка без библиографии (isbn=None, title из caption)."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-
-    def fail_fetch(*args, **kwargs):
-        raise AssertionError("fetch_metadata не должен вызываться без ISBN")
-
-    monkeypatch.setattr(pipeline.isbn, "fetch_metadata", fail_fetch)
+    client = FakeMetadataClient(result=({"title": "X"}, "isbnlib"))
     storage = FakeStorage(MD_WITHOUT_ISBN)
 
     metadata = await pipeline.process_event(
         _event(caption="Название книги", filename="book.pdf"),
         session=FakeSession(),
         storage=storage,
-        sleep=lambda d: None,
+        metadata_client=client,
     )
 
     assert metadata is not None
@@ -178,40 +176,41 @@ async def test_process_event_creates_placeholder_without_isbn(monkeypatch) -> No
     assert metadata.isbn is None
     assert metadata.title == "Название книги"
     assert metadata.source == pipeline.PLACEHOLDER_SOURCE
+    assert client.calls == []  # без ISBN REST-сервис не запрашивается
 
 
 async def test_process_event_placeholder_title_from_filename(monkeypatch) -> None:
     """Пустой caption — название берётся из filename."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, None)
+    client = FakeMetadataClient(result=None)  # метаданные не найдены
     storage = FakeStorage(MD_WITH_ISBN)
 
     metadata = await pipeline.process_event(
         _event(caption=None, filename="book.pdf"),
         session=FakeSession(),
         storage=storage,
-        sleep=lambda d: None,
+        metadata_client=client,
     )
 
     assert metadata is not None
     assert metadata.title == "book.pdf"
-    assert metadata.isbn == ISBN  # ISBN извлечён, но не найден в сервисах
+    assert metadata.isbn == ISBN  # ISBN извлечён, но не найден у сервиса
     assert metadata.source == pipeline.PLACEHOLDER_SOURCE
 
 
 async def test_process_event_creates_placeholder_when_not_found(monkeypatch) -> None:
-    """ISBN есть, но не найден ни в одном сервисе — карточка с этим ISBN."""
+    """ISBN есть, но сервис ответил «не найдено» — карточка с этим ISBN."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, None)
+    client = FakeMetadataClient(result=None)
     storage = FakeStorage(MD_WITH_ISBN)
 
     metadata = await pipeline.process_event(
         _event(caption="Название книги"),
         session=FakeSession(),
         storage=storage,
-        sleep=lambda d: None,
+        metadata_client=client,
     )
 
     assert metadata is not None
@@ -226,17 +225,13 @@ async def test_process_event_re_enriches_placeholder(monkeypatch) -> None:
     saved, updated = [], []
     placeholder = _placeholder()
     _patch_db(monkeypatch, existing=placeholder, saved=saved, updated=updated)
-    _patch_fetch(
-        monkeypatch, ({"Title": "Book", "Authors": ["A"], "Year": 2020}, "wiki")
+    client = FakeMetadataClient(
+        result=({"title": "Book", "authors": ["A"], "year": 2020}, "llm")
     )
     storage = FakeStorage(MD_WITH_ISBN)
 
     metadata = await pipeline.process_event(
-        _event(),
-        session=FakeSession(),
-        storage=storage,
-        metadata_services=("openl", "wiki"),
-        sleep=lambda d: None,
+        _event(), session=FakeSession(), storage=storage, metadata_client=client
     )
 
     assert metadata is placeholder
@@ -244,7 +239,7 @@ async def test_process_event_re_enriches_placeholder(monkeypatch) -> None:
     assert len(updated) == 1  # обновлена на месте
     assert placeholder.isbn == ISBN
     assert placeholder.title == "Book"
-    assert placeholder.source == "wiki"  # source сменился на имя сервиса
+    assert placeholder.source == "llm"  # source сменился на источник из ответа
 
 
 async def test_process_event_placeholder_unchanged_when_not_found(monkeypatch) -> None:
@@ -252,11 +247,11 @@ async def test_process_event_placeholder_unchanged_when_not_found(monkeypatch) -
     saved, updated = [], []
     placeholder = _placeholder()
     _patch_db(monkeypatch, existing=placeholder, saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, None)
+    client = FakeMetadataClient(result=None)
     storage = FakeStorage(MD_WITH_ISBN)
 
     metadata = await pipeline.process_event(
-        _event(), session=FakeSession(), storage=storage, sleep=lambda d: None
+        _event(), session=FakeSession(), storage=storage, metadata_client=client
     )
 
     assert metadata is None
@@ -269,7 +264,7 @@ async def test_process_event_propagates_fetch_error(monkeypatch) -> None:
     """Сбой получения метаданных — ошибка пробрасывается (для повторов RabbitMQ)."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, ConnectionError("постоянный сбой"))
+    client = FakeMetadataClient(error=ConnectionError("постоянный сбой"))
     storage = FakeStorage(MD_WITH_ISBN)
 
     with pytest.raises(ConnectionError):
@@ -277,8 +272,8 @@ async def test_process_event_propagates_fetch_error(monkeypatch) -> None:
             _event(),
             session=FakeSession(),
             storage=storage,
+            metadata_client=client,
             max_attempts=1,
-            sleep=lambda d: None,
         )
     assert saved == []
     assert updated == []
@@ -288,7 +283,7 @@ async def test_placeholder_title_from_book_cards(monkeypatch) -> None:
     """Нет caption/filename в событии — название берётся из description book-cards."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, None)  # метаданные не найдены
+    client = FakeMetadataClient(result=None)  # метаданные не найдены
     storage = FakeStorage(MD_WITH_ISBN)
     cards = FakeCardsClient(description="Название из book-cards")
 
@@ -297,7 +292,7 @@ async def test_placeholder_title_from_book_cards(monkeypatch) -> None:
         session=FakeSession(),
         storage=storage,
         cards_client=cards,
-        sleep=lambda d: None,
+        metadata_client=client,
     )
 
     assert metadata is not None
@@ -309,7 +304,7 @@ async def test_placeholder_title_none_when_book_cards_empty(monkeypatch) -> None
     """Нет caption/filename и в book-cards нет описания — название None, обработка не падает."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, None)
+    client = FakeMetadataClient(result=None)
     storage = FakeStorage(MD_WITH_ISBN)
     cards = FakeCardsClient(description=None)
 
@@ -318,7 +313,7 @@ async def test_placeholder_title_none_when_book_cards_empty(monkeypatch) -> None
         session=FakeSession(),
         storage=storage,
         cards_client=cards,
-        sleep=lambda d: None,
+        metadata_client=client,
     )
 
     assert metadata is not None
@@ -330,7 +325,7 @@ async def test_placeholder_prefers_event_caption_over_book_cards(monkeypatch) ->
     """Если caption есть в событии — book-cards не запрашивается (без лишнего запроса)."""
     saved, updated = [], []
     _patch_db(monkeypatch, existing=None, saved=saved, updated=updated)
-    _patch_fetch(monkeypatch, None)
+    client = FakeMetadataClient(result=None)
     storage = FakeStorage(MD_WITHOUT_ISBN)
     cards = FakeCardsClient(description="Название из book-cards")
 
@@ -339,7 +334,7 @@ async def test_placeholder_prefers_event_caption_over_book_cards(monkeypatch) ->
         session=FakeSession(),
         storage=storage,
         cards_client=cards,
-        sleep=lambda d: None,
+        metadata_client=client,
     )
 
     assert metadata.title == "Название из события"

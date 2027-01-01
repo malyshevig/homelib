@@ -13,9 +13,9 @@
 2. Публикация события ``book.converted``.
 3. Реальные компоненты сервиса (``declare_topology``, ``process_with_retry``,
    ``handle_converted_event``, ``process_event``, ``MarkdownStorage``,
-   ``MetaReadyPublisher``, слой БД, isbnlib) потребляют событие, скачивают
-   Markdown, извлекают ISBN, получают метаданные через isbnlib, сохраняют их
-   в PostgreSQL и публикуют ``book.meta_ready``.
+   ``MetaReadyPublisher``, слой БД, isbnlib, REST-клиент метаданных) потребляют
+   событие, скачивают Markdown, извлекают ISBN, получают метаданные через
+   REST-сервис, сохраняют их в PostgreSQL и публикуют ``book.meta_ready``.
 4. Сверка: в ``book_metadata`` появилась запись с ISBN и метаданными; событие
    ``book.meta_ready`` перехвачено и соответствует контракту.
 """
@@ -33,6 +33,7 @@ from sqlalchemy import delete, select
 
 from book_metadata import db
 from book_metadata.main import handle_converted_event
+from book_metadata.metadata_client import MetadataClient
 from book_metadata.models import BookMetadata
 from book_metadata.rabbitmq import (
     CONVERTED_ROUTING_KEY,
@@ -50,6 +51,7 @@ _REQUIRED_ENV = (
     "S3_ACCESS_KEY",
     "S3_SECRET_KEY",
     "DATABASE_URL",
+    "METADATA_SERVICE_URL",
 )
 
 pytestmark = [
@@ -58,7 +60,7 @@ pytestmark = [
         not all(os.environ.get(name) for name in _REQUIRED_ENV),
         reason="Интеграционный тест требует переменные окружения "
         "RABBITMQ_URL, S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, "
-        "DATABASE_URL",
+        "DATABASE_URL, METADATA_SERVICE_URL",
     ),
 ]
 
@@ -105,6 +107,7 @@ async def test_end_to_end_converted_to_metadata() -> None:
     engine = db.create_engine(database_url)
     sessionmaker = db.create_sessionmaker(engine)
     storage = MarkdownStorage(s3, bucket)
+    metadata_client = MetadataClient(os.environ["METADATA_SERVICE_URL"])
 
     connection = None
     channel = None
@@ -148,6 +151,7 @@ async def test_end_to_end_converted_to_metadata() -> None:
                 sessionmaker=sessionmaker,
                 storage=storage,
                 publisher=publisher,
+                metadata_client=metadata_client,
                 max_attempts=3,
             )
 
@@ -172,7 +176,7 @@ async def test_end_to_end_converted_to_metadata() -> None:
             routing_key=CONVERTED_ROUTING_KEY,
         )
 
-        # Ожидание записи в БД (сетевой вызов isbnlib + повторы)
+        # Ожидание записи в БД (сетевой вызов REST-сервиса + повторы)
         record = await _wait_for_record(sessionmaker, sha256, timeout=90)
         assert record is not None, "Запись не появилась в book_metadata за 90 секунд"
 
@@ -182,7 +186,7 @@ async def test_end_to_end_converted_to_metadata() -> None:
         assert record.markdown_key == markdown_key
         assert record.title, "Название пусто"
         assert record.authors, "Авторы пусты"
-        assert record.source == "openl"
+        assert record.source in ("isbnlib", "llm")
 
         # Перехват и сверка события book.meta_ready
         try:
@@ -196,7 +200,7 @@ async def test_end_to_end_converted_to_metadata() -> None:
         assert payload["markdown_s3_key"] == markdown_key
         assert payload["title"], "Название пусто в событии"
         assert payload["authors"], "Авторы пусты в событии"
-        assert payload["source"] == "openl"
+        assert payload["source"] in ("isbnlib", "llm")
         assert payload["enriched_at"], "Время обогащения пусто в событии"
     finally:
         # Уборка: запись в БД, объект S3, очереди, exchange и соединение
@@ -228,4 +232,5 @@ async def test_end_to_end_converted_to_metadata() -> None:
                 await connection.close()
             except Exception:  # noqa: BLE001
                 pass
+        await metadata_client.aclose()
         await engine.dispose()
