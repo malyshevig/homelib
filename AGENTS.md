@@ -12,7 +12,7 @@
 ## OpenSpec
 
 - CLI: `openspec` 2.4.2 (`~/.local/bin/openspec`).
-- Активных изменений нет; все 15 заархивированы (последнее — `2027-01-01-book-web-grid-search-download`).
+- Активных изменений нет; все 16 заархивированы (последнее — `2027-01-01-book-metadata-rest-lookup`).
 - `openspec/config.yaml` валиден: `schema: spec-driven`, заполненный `context`, `rules: {}`, `operations.apply.guidance`. Игнорируемые CLI ключи (`profile`, `language`, `agent`) из него убраны, дубля `schema` нет.
 - Проверки: `openspec context`, `openspec list`, `openspec list --specs`, `openspec validate --all`.
 
@@ -30,7 +30,7 @@
 
 ## Открытые вопросы
 
-- **book-metadata: что делать с книгами, для которых метаданные не найдены ни в одном источнике** (цепочка fallback openl→wiki→goob уже реализована)? Направление «заводить карточку без библиографии» реализовано в `2027-01-01-book-metadata-fallback-card` (карточка с названием из caption/имени файла, страница «Без метаданных» в book-web). Ещё не решены: пометка «требует ручного ввода», источники с извлечением названия/авторов из самого Markdown, ISBNdb/другие регистры isbnlib. Решение не принято.
+- **book-metadata: что делать с книгами, для которых метаданные не найдены ни в одном источнике** — решено в `2027-01-01-book-metadata-rest-lookup`: book-metadata получает метаданные через локальный REST-сервис (isbnlib + LLM-агент с веб-поиском), который находит книги, не найденные isbnlib (пример: Kayl «Познакомьтесь, JavaScript», ISBN 9785446118755 — source=llm). Карточка без библиографии (`2027-01-01-book-metadata-fallback-card`) осталась fallback-вариантом для книг без ISBN. Ещё не решены: пометка «требует ручного ввода», источники с извлечением названия/авторов из самого Markdown, ISBNdb/другие регистры isbnlib.
 
 ## Конвенции
 
